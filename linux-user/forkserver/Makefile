@@ -22,7 +22,7 @@ debug: $(TARGET).so
 release: CFLAGS += -g -Og
 release: $(TARGET).so
 
-$(TARGET).so: $(LIBNYX_AGENT_BUILD)
+$(TARGET).so: | LIBNYX_AGENT_BUILD
 $(TARGET).so: src/$(TARGET).c
 	$(CC) $(CFLAGS) $(LDFLAGS) -shared -fPIC $^ -o $@ $(LIBS)
 
