@@ -19,7 +19,7 @@ set -e
 set -u
 
 SCRIPT_DIR=$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )
-SCRIPT_ROOT=$EXAMPLES_ROOT/linux-user
+SCRIPT_ROOT=$(dirname "$SCRIPT_DIR")
 TEMPLATE=$SCRIPT_ROOT/initrd_template
 MODULES_STAGING_DIR=$SCRIPT_DIR/modules
 
@@ -74,7 +74,7 @@ function inject_files()
 	install -D -t $TARGET_ROOT/fuzz/ $@
 
 	echo "[*] Copying any detected dependencies..."
-	for dep in $($LDDTREE $@|grep -v "interpreter => none"|sed -e s/.*' => '// -e 's/)$//'|sort -u); do
+	for dep in $($LDDTREE $@|grep -iv "interpreter => none"|sed -e s/.*' => '// -e 's/)$//'|sort -u); do
 		echo "Install $dep => $TARGET_ROOT/$dep"
 		install -D "$dep" $TARGET_ROOT/"$dep"
 	done
