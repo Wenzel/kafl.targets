@@ -134,11 +134,12 @@ static int cmd_hget(int argc, char **argv)
 
 	if (dst_root) {
 		ret = chdir(dst_root);
-		free(dst_root);
 		if (ret != 0) {
 			fprintf(stderr, "[hget]  Failed to access %s: %s", dst_root, strerror(errno));
+			free(dst_root);
 			return errno;
 		}
+		free(dst_root);
 	}
 
 	for (int i = optind; i < argc && ret == 0; i++) {
@@ -229,6 +230,7 @@ static int cmd_hrange(int argc, char **argv)
 static int cmd_check(int argc, char **argv)
 {
 	int verbose = 1;
+	nyx_cpu_type_t nyx_cpu_type = nyx_get_cpu_type();
 
 	switch (nyx_cpu_type) {
 	case nyx_cpu_v1:
@@ -307,8 +309,6 @@ static int cmd_vmcall(int argc, char **argv)
 int main(int argc, char **argv)
 {
 	int ret = 0;
-
-	nyx_cpu_type = get_nyx_cpu_type();
 
 	optind = 0; // start parsing at argv[0]
 	ret = cmd_dispatch(argc, argv);

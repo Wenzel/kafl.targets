@@ -10,7 +10,22 @@
 #ifndef NYX_API_H
 #define NYX_API_H
 
-#ifndef __KERNEL__
+#if defined(__KERNEL__)
+// Linux kernel
+# include <linux/stdarg.h>
+# include <linux/types.h>
+#elif defined(MDE_CPU_X64) || defined(MDE_CPU_IA32)
+// EDK2 (UEFI)
+# include <stdarg.h>
+# include <Library/PrintLib.h>
+# define uint64_t UINT64
+# define uint32_t UINT32
+# define int32_t INT32
+# define uint8_t UINT8
+# define u_long UINT64
+# define uint_ptr UINTN
+typedef UINTN uintptr_t;
+#else
 // userspace
 # include <stdarg.h>
 # include <stdio.h>
@@ -34,10 +49,6 @@
 # else
 #  include <stdint.h>
 # endif
-#else
-// Linux kernel
-# include <linux/stdarg.h>
-# include <linux/types.h>
 #endif
 
 #define HYPERCALL_KAFL_RAX_ID				0x01f
@@ -106,10 +117,61 @@ typedef struct {
 	uint8_t enabled[4];
 } kAFL_ranges; 
 
+/*
+ * The Nyx vCPU names itself in the last 16 bytes of the CPU brand string
+ * (CPUID 0x80000004): "NYX vCPU (PT)" when the host runs the Nyx KVM module,
+ * "NYX vCPU (NO-PT)" on a stock KVM host, where Intel PT is traced through perf.
+ */
+typedef enum {
+	nyx_cpu_invalid = -1, /* not detected yet */
+	nyx_cpu_none = 0,     /* not running under Nyx */
+	nyx_cpu_v1,           /* Nyx KVM module: hypercalls are vmcall */
+	nyx_cpu_v2            /* stock KVM: hypercalls go through the VMware backdoor */
+} nyx_cpu_type_t;
+
+static inline nyx_cpu_type_t nyx_get_cpu_type(void)
+{
+	static nyx_cpu_type_t type = nyx_cpu_invalid;
+	uint32_t a, b, c, d;
+
+	if (type != nyx_cpu_invalid)
+		return type;
+
+	asm volatile ("cpuid"
+				  : "=a"(a), "=b"(b), "=c"(c), "=d"(d)
+				  : "a"(0x80000004), "c"(0));
+
+	/* little-endian "NYX ", "vCPU", then " (PT" ")" or " (NO" "-PT)" */
+	if (a != 0x2058594e || b != 0x55504376)
+		type = nyx_cpu_none;
+	else if (c == 0x4f4e2820 && d == 0x2954502d)
+		type = nyx_cpu_v2;
+	else if (c == 0x54502820 && d == 0x00000029)
+		type = nyx_cpu_v1;
+	else
+		type = nyx_cpu_none;
+	return type;
+}
+
+/*
+ * On a stock KVM host (nyx_cpu_v2) a vmcall is not handled. QEMU-Nyx traps
+ * the VMware backdoor instead: an outl of 0x8080801f to port 0x5658, with the
+ * hypercall id and argument in ebx/ecx and the result back in eax. KVM lets
+ * it through from any ring once loaded with enable_vmware_backdoor=y.
+ */
 #if defined(__i386__)
 static inline uint32_t kAFL_hypercall(uint32_t p1, uint32_t p2)
 {
-	uint32_t nr = HYPERCALL_KAFL_RAX_ID;
+	uint32_t nr;
+
+	if (nyx_get_cpu_type() == nyx_cpu_v2) {
+		nr = 0x8080801f;
+		asm volatile ("outl %%eax, %%dx"
+					  : "+a"(nr)
+					  : "d"(0x5658), "b"(p1), "c"(p2));
+		return nr;
+	}
+	nr = HYPERCALL_KAFL_RAX_ID;
 	asm volatile ("vmcall"
 				  : "=a" (nr)
 				  : "a"(nr), "b"(p1), "c"(p2));
@@ -118,7 +180,16 @@ static inline uint32_t kAFL_hypercall(uint32_t p1, uint32_t p2)
 #elif defined(__x86_64__)
 static inline uint64_t kAFL_hypercall(uint64_t p1, uint64_t p2)
 {
-	uint64_t nr = HYPERCALL_KAFL_RAX_ID;
+	uint64_t nr;
+
+	if (nyx_get_cpu_type() == nyx_cpu_v2) {
+		nr = 0x8080801f;
+		asm volatile ("outl %%eax, %%dx"
+					  : "+a"(nr)
+					  : "d"(0x5658), "b"(p1), "c"(p2));
+		return nr;
+	}
+	nr = HYPERCALL_KAFL_RAX_ID;
 	asm volatile ("vmcall"
 				  : "=a" (nr)
 				  : "a"(nr), "b"(p1), "c"(p2));
@@ -137,8 +208,11 @@ static void hprintf(const char * format, ...){
 
 	va_list args;
 	va_start(args, format);
+#if defined(MDE_CPU_X64) || defined(MDE_CPU_IA32)
+	AsciiVSPrint((char*)hprintf_buffer, HPRINTF_MAX_SIZE, format, (VA_LIST)args);
+#else
 	vsnprintf((char*)hprintf_buffer, HPRINTF_MAX_SIZE, format, args);
-	//printf("%s", hprintf_buffer);
+#endif
 	kAFL_hypercall(HYPERCALL_KAFL_PRINTF, (uintptr_t)hprintf_buffer);
 	va_end(args);
 }

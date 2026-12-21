@@ -142,13 +142,6 @@ int main(int argc, char **argv)
 	long devnr;
 	char *filesystemtype = NULL;
 
-	/*
-	Must run before any hypercall() call, hypercall() asserts on
-	nyx_cpu_invalid otherwise. Reads the NYX vCPU model string from CPUID,
-	set by target/i386/cpu.c from the -cpu kAFL64-Hypervisor-v1/v2 choice.
-	*/
-	get_nyx_cpu_type();
-
 	if (argc != 2) {
 		fprintf(stderr, "Usage: fs_fuzzer <fstype>\n"
 				"(For valid fstype options, see /proc/filesystems.\n)");

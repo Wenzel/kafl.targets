@@ -18,11 +18,7 @@
 
 #include <nyx_api.h>
 
-#define KAFL_CPUID_IDENTIFIER 0x80000004
 #define PAGE_SIZE 4096
-
-#define cpuid(in, a, b, c, d) \
-	asm("cpuid" : "=a" (a), "=b" (b), "=c" (c), "=d" (d) : "a" (in));
 
 #define ARRAY_SIZE(ARRAY) (sizeof(ARRAY) / sizeof((ARRAY)[0]))
 
@@ -32,18 +28,8 @@
 #define debug_printf(fmt, ...)
 #endif
 
-typedef enum {
-	nyx_cpu_invalid = -1,
-	nyx_cpu_none = 0,
-	nyx_cpu_v1, /* Nyx CPU used by KVM-PT */
-	nyx_cpu_v2  /* Nyx CPU used by vanilla KVM + VMWare backdoor */
-} nyx_cpu_type_t;
-
-extern nyx_cpu_type_t nyx_cpu_type;
-
 void *malloc_resident_pages(size_t num_pages);
 void free_resident_pages(void *buf, size_t num_pages);
-nyx_cpu_type_t get_nyx_cpu_type(void);
 unsigned long hypercall(unsigned id, uintptr_t arg);
 ssize_t hprintf_from_file(FILE *f);
 int hget_file(char *src_path, mode_t flags);

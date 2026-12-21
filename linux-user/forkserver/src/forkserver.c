@@ -57,8 +57,6 @@ int agent_init(int verbose)
 	static host_config_t host_config __attribute__((aligned(PAGE_SIZE)));
 	memset(&host_config, 0, sizeof(host_config));
 
-	get_nyx_cpu_type();
-
 	kAFL_hypercall(HYPERCALL_KAFL_GET_HOST_CONFIG, (uintptr_t)&host_config);
 
 	if (verbose) {
