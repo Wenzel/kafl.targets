@@ -1,0 +1,5 @@
+edk2.git/
+bios.bin
+OVMF_CODE.fd
+OVMF_VARS.fd
+fake_hda/harness.efi

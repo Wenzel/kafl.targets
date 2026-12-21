@@ -40,9 +40,7 @@ function fail {
 
 function install_edk2()
 {
-  # requirements on top of kAFL base install
-  sudo apt-get install nasm iasl g++ g++-multilib
-
+  # needs nasm, iasl, uuid-dev and g++-multilib: see the Dockerfile at the repository root
   # download + apply patch unless install folder already exists
   if [ -d $EDK2_ROOT ]; then
     echo "[*] Folder exists, assume it is already patched.."
@@ -188,10 +186,6 @@ function cov()
 ##
 ## Main
 ##
-
-# check basic env setup
-test -z ${KAFL_ROOT-} && fail "Could not find \$KAFL_ROOT. Missing 'make env'?"
-[ -d $KAFL_ROOT/fuzzer ] || fail "Please set correct KAFL_ROOT"
 
 # disable possibly pre-configured edk2 workspace
 unset EDK_TOOLS_PATH

@@ -18,7 +18,7 @@ ZEPHYR_VERSION="v2.3.0"
 # default toolchain setup
 SDK_URL="https://github.com/zephyrproject-rtos/sdk-ng/releases/download/v0.11.3/zephyr-sdk-0.11.3-setup.run"
 export ZEPHYR_TOOLCHAIN_VARIANT=zephyr
-export ZEPHYR_SDK_INSTALL_DIR=$HOME/zephyr-sdk/
+export ZEPHYR_SDK_INSTALL_DIR=${ZEPHYR_SDK_INSTALL_DIR:-$HOME/zephyr-sdk/}
 export ZEPHYR_ROOT=$WORKSPACE/zephyrproject
 
 function fail {
@@ -76,7 +76,9 @@ function fetch_sdk() {
 
 function source_env() {
 	# source if available, complain only if needed
-	test -f "$ZEPHYR_ROOT/zephyr/zephyr-env.sh" && source $ZEPHYR_ROOT/zephyr/zephyr-env.sh
+	if test -f "$ZEPHYR_ROOT/zephyr/zephyr-env.sh"; then
+		source $ZEPHYR_ROOT/zephyr/zephyr-env.sh
+	fi
 }
 
 function check_deps() {
