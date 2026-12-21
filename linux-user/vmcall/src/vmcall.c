@@ -256,7 +256,7 @@ static int cmd_check(int argc, char **argv)
 	return nyx_cpu_type;
 }
 
-static int cmd_hlock()
+static int cmd_hlock(int argc, char **argv)
 {
 	fprintf(stderr, "[hlock] Triggering pre-snapshot...\n");
 	hypercall(HYPERCALL_KAFL_LOCK, 0);
