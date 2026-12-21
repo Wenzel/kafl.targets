@@ -1,0 +1,17 @@
+name: build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [linux-user, windows, uefi, zephyr]
+    steps:
+      - uses: actions/checkout@v4
+      - run: make docker-${{ matrix.target }}
