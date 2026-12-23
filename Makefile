@@ -11,6 +11,7 @@ all: linux-user windows uefi
 linux-user:
 	$(MAKE) -C linux-user/vmcall static vmcall.cpio.gz
 	$(MAKE) -C linux-user/fs_fuzzer static fs_fuzzer.cpio.gz
+	$(MAKE) -C linux-user/exit_test static exit_test.cpio.gz
 	$(MAKE) -C linux-user/forkserver release forkserver.cpio.gz
 
 windows:
