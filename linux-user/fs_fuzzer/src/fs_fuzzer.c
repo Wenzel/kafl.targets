@@ -190,6 +190,9 @@ int main(int argc, char **argv)
 
 	pbuf->size = 20;
 
+	/* The first NEXT_PAYLOAD below takes the root snapshot. */
+	drain_output();
+
 	while (1) {
 		static unsigned long mountflags = 0;
 

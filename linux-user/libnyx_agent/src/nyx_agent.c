@@ -33,7 +33,9 @@
 #include <fcntl.h>
 #include <libgen.h>
 
+#include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <termios.h>
 
 #include <nyx_api.h>
 
@@ -88,6 +90,32 @@ unsigned long hypercall(unsigned id, uintptr_t arg)
 	}
 	debug_printf("\t# hypercall(0x%x,0x%lx) ..\n", id, arg);
 	return kAFL_hypercall(id, arg);
+}
+
+/*
+ * Wait until what was written to stdout and the console has left the guest.
+ * For use before the root snapshot: output still queued when it is taken
+ * comes back with every restore, and the guest sends it again during each
+ * execution, at one VM exit per character on a serial console.
+ */
+void drain_output(void)
+{
+	int console = open("/dev/console", O_WRONLY | O_NOCTTY);
+	int queued;
+
+	fflush(NULL);
+	if (!isatty(STDOUT_FILENO)) {
+		/* loader.sh pipes the agent into tee, which writes to the console. */
+		while (ioctl(STDOUT_FILENO, FIONREAD, &queued) == 0 && queued > 0)
+			usleep(1000);
+		/* shortcut: a reader that has taken the data is given 1 ms to
+		 * pass it on; nothing tells when it has. */
+		usleep(1000);
+	}
+	if (console >= 0) {
+		tcdrain(console);
+		close(console);
+	}
 }
 
 void habort_msg(const char *msg)
@@ -225,7 +253,7 @@ int hpush_file(char *src_path, char *dst_name, int append)
 
 	do {
 		bytes = read(fd, scratch_buf, scratch_size);
-		hprintf("[hpush] %s => %s (%lu bytes)\n", src_path, dst_name, bytes);
+		debug_printf("[hpush] %s => %s (%lu bytes)\n", src_path, dst_name, bytes);
 
 		if (bytes == -1) {
 			habort("hpush read error");
