@@ -93,10 +93,11 @@ unsigned long hypercall(unsigned id, uintptr_t arg)
 }
 
 /*
- * Wait until what was written to stdout and the console has left the guest.
- * For use before the root snapshot: output still queued when it is taken
- * comes back with every restore, and the guest sends it again during each
- * execution, at one VM exit per character on a serial console.
+ * Wait until what was written to stdout and the console, kernel messages
+ * included, has left the guest. For use before the root snapshot: output
+ * still queued when it is taken comes back with every restore, and the guest
+ * sends it again during each execution, at one VM exit per character on a
+ * serial console.
  */
 void drain_output(void)
 {
@@ -104,14 +105,16 @@ void drain_output(void)
 	int queued;
 
 	fflush(NULL);
-	if (!isatty(STDOUT_FILENO)) {
-		/* loader.sh pipes the agent into tee, which writes to the console. */
-		while (ioctl(STDOUT_FILENO, FIONREAD, &queued) == 0 && queued > 0)
-			usleep(1000);
-		/* shortcut: a reader that has taken the data is given 1 ms to
-		 * pass it on; nothing tells when it has. */
+	/* loader.sh pipes the agent into tee, which writes to the console. */
+	while (!isatty(STDOUT_FILENO) &&
+	       ioctl(STDOUT_FILENO, FIONREAD, &queued) == 0 && queued > 0)
 		usleep(1000);
-	}
+	/*
+	 * shortcut: whoever holds output on its way to the console (tee after
+	 * its read(), the kernel's printk thread) gets 100 ms of an idle CPU
+	 * to pass it on; nothing tells when they have.
+	 */
+	usleep(100 * 1000);
 	if (console >= 0) {
 		tcdrain(console);
 		close(console);

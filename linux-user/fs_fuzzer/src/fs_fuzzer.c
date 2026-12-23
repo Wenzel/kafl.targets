@@ -190,11 +190,9 @@ int main(int argc, char **argv)
 
 	pbuf->size = 20;
 
-	/* The first NEXT_PAYLOAD below takes the root snapshot. */
-	drain_output();
-
 	while (1) {
 		static unsigned long mountflags = 0;
+		static int drained;
 
 
 		if ((size_t)pbuf->size > sizeof(mountflags)) {
@@ -226,6 +224,15 @@ int main(int argc, char **argv)
 
 		// first round for warmup - real start now
 		hypercall(HYPERCALL_KAFL_RELEASE, 0);
+		/*
+		 * The first NEXT_PAYLOAD takes the root snapshot: nothing of
+		 * the warm-up round, its kernel messages included, is to be
+		 * on its way to the console then.
+		 */
+		if (!drained) {
+			drain_output();
+			drained = 1;
+		}
 		hypercall(HYPERCALL_KAFL_NEXT_PAYLOAD, 0);
 		hypercall(HYPERCALL_KAFL_ACQUIRE, 0);
 
