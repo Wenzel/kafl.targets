@@ -111,6 +111,9 @@ int main(void)
 	hrange_submit(0, (uintptr_t)__executable_start,
 		      ((uintptr_t)etext + PAGE_SIZE - 1) & ~(uintptr_t)(PAGE_SIZE - 1));
 
+	/* The first NEXT_PAYLOAD below takes the root snapshot. */
+	drain_output();
+
 	for (;;) {
 		hypercall(HYPERCALL_KAFL_NEXT_PAYLOAD, 0);
 		hypercall(HYPERCALL_KAFL_ACQUIRE, 0);
