@@ -125,9 +125,10 @@ $ ./run.sh dvsh_replay 2   # one crafted seed per bug, prints each verdict
 $ ./run.sh dvsh_fuzz 2     # coverage-guided fuzzing of SMRAM
 ```
 
-The `dvsh_*` commands run on the qemu-libafl-bridge QEMU (`$DVSH_QEMU`, default
-`$KAFL_ROOT/qemu-bridge/build/qemu-system-x86_64`). Seeds caught by
-`dvsh_replay`, all other seeds survive every step:
+The `dvsh_*` commands run kAFL's configured QEMU (`qemu_path`, or
+`$KAFL_QEMU_PATH`) on a q35 machine with SMM; `$DVSH_QEMU_BASE` replaces the
+QEMU base arguments, e.g. for a QEMU without the `kAFL64-Hypervisor` CPU models.
+Seeds caught by `dvsh_replay`, all other seeds survive every step:
 
 | Seed | 1 | 2 | 3 | 4 |
 |---|:-:|:-:|:-:|:-:|

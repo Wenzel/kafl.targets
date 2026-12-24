@@ -172,6 +172,10 @@ function build_app()
   echo "Build done, copy target files.."
   # XXX Should distinguish OVMF target architecture from harness architecture
   cp -v Build/${APP}Pkg/${BUILD}_${TOOL}/X64/$APP.efi $SCRIPT_ROOT/fake_hda/harness.efi
+  # OVMF registers its shell as an application, which BDS never boots by itself:
+  # boot the harness as the disk's default loader instead of from startup.nsh
+  mkdir -p $SCRIPT_ROOT/fake_hda/EFI/BOOT
+  cp -v $SCRIPT_ROOT/fake_hda/harness.efi $SCRIPT_ROOT/fake_hda/EFI/BOOT/BOOTX64.EFI
   popd
 }
 
@@ -187,16 +191,14 @@ function fuzz()
     $KAFL_OPTS $*
 }
 
-# q35 (SMM), firmware on secure pflash, on the qemu-libafl-bridge QEMU: each
-# worker boots to its own root snapshot, the variable store is never written back.
+# q35 (SMM), firmware on secure pflash: each worker boots to its own root
+# snapshot, the variable store is never written back.
 function dvsh_kafl()
 {
   local cmd=$1 step=$2; shift 2
   local img=$DVSH_ROOT/step$step
   test -f $img/OVMF_CODE.fd || fail "No $img/OVMF_CODE.fd, run '$0 dvsh $step' first"
-  test -x $DVSH_QEMU || fail "No qemu-libafl-bridge build at $DVSH_QEMU"
   kafl $cmd \
-    --qemu-path=$DVSH_QEMU \
     --qemu-base="$DVSH_QEMU_BASE" \
     --qemu-extra="-drive if=pflash,format=raw,unit=0,readonly=on,file=$img/OVMF_CODE.fd -drive if=pflash,format=raw,unit=1,snapshot=on,file=$img/OVMF_VARS.fd" \
     $DVSH_RANGE "$@"
@@ -205,8 +207,8 @@ function dvsh_kafl()
 function dvsh_fuzz()
 {
   local step=$1; shift
-  # The bridge's nyx device has no Redqueen. An SMI can outlast the 1 ms soft
-  # timeout under load: --t-check confirms each timeout against the hard one.
+  # An SMI can outlast the 1 ms soft timeout under load: --t-check confirms
+  # each timeout against the hard one.
   dvsh_kafl fuzz $step --purge --work-dir /dev/shm/kafl_dvsh_step$step -p 8 --t-check "$@"
 }
 
@@ -297,11 +299,9 @@ TARGET_BIN=$SCRIPT_ROOT/bios.bin
 TARGET_RANGE="-ip0 0x2000000-0x2F00000 -ip1 0xF000000-0xFF00000"
 
 DVSH_ROOT=$SCRIPT_ROOT/dvsh
-# QEMU-Nyx 4.2 on a stock kernel (perf PT, VMware backdoor) injects a #DB at the
-# first NEXT_PAYLOAD after its root snapshot; the bridge does not.
-DVSH_QEMU=${DVSH_QEMU:-$KAFL_ROOT/qemu-bridge/build/qemu-system-x86_64}
-# The model-id tail is what nyx_api.h reads to pick the VMware backdoor
-DVSH_QEMU_BASE="-accel kvm -machine q35,smm=on,vmport=off -cpu Haswell-noTSX,-rdrand,stepping=4,model-id=\"Intel Core (Haswell)            NYX vCPU (NO-PT)\" -no-reboot -net none -display none -global driver=cfi.pflash01,property=secure,value=on"
+# kAFL's qemu_base on q35 with SMM. vmport=off frees the VMware backdoor port
+# for hypercalls. Override for a QEMU without the kAFL64 CPU models.
+DVSH_QEMU_BASE=${DVSH_QEMU_BASE:-"-enable-kvm -machine q35,smm=on,vmport=off -cpu kAFL64-Hypervisor-v1 -no-reboot -net none -display none -global driver=cfi.pflash01,property=secure,value=on"}
 # SMRAM: the 16 MB extended TSEG QEMU offers at the top of the 256 MB of guest RAM
 DVSH_RANGE="-ip0 0xF000000-0x10000000"
 

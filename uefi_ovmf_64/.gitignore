@@ -3,4 +3,5 @@ bios.bin
 OVMF_CODE.fd
 OVMF_VARS.fd
 fake_hda/harness.efi
+fake_hda/EFI/
 dvsh/
