@@ -1,25 +1,15 @@
 # Build one of the agents in src/target_<APP>.c and fuzz it, both in Docker:
 #   make APP=json fuzz
 #   make kafl ARGS="cov --resume --input $KAFL_WORKDIR"
-# DOCKER=0 runs both on the host instead: the build needs ZEPHYR_BASE and the
-# Zephyr SDK, kafl its environment ("make env" in the kAFL repository).
+# DOCKER=0, or no Docker, runs both on the host instead: the build needs
+# ZEPHYR_BASE and the Zephyr SDK, kafl its environment ("make env" in kAFL).
 APP ?= test
-DOCKER ?= 1
-KAFL_IMAGE ?= ghcr.io/wenzel/kafl:latest
-KAFL_WORKDIR ?= /dev/shm/kafl_$(USER)
+
+include ../docker.mk
 
 ifeq ($(DOCKER),1)
-# the repository at its host path: nyx_api.h is above this directory, and the
-# paths in the ELF and in kafl.yaml stay valid on the host
-RUN = docker run --rm -u $$(id -u):$$(id -g) -e HOME=/tmp -e PWD=$(CURDIR) \
-	-v $(abspath ..):$(abspath ..) -w $(CURDIR)
-BUILD = $(RUN) kafl-targets-zephyr
-# /dev/kvm for the VM, PERFMON for Intel PT through perf on a stock KVM host
-KAFL = $(RUN) $$([ -t 1 ] && echo -it) --device /dev/kvm --group-add $$(stat -c %g /dev/kvm) \
-	--cap-add PERFMON -e KAFL_WORKDIR=$(KAFL_WORKDIR) -v $(KAFL_WORKDIR):$(KAFL_WORKDIR) $(KAFL_IMAGE)
+BUILD = $(DOCKER_RUN) kafl-targets-zephyr
 IMAGE = image
-else
-KAFL = kafl
 endif
 
 .PHONY: all image fuzz kafl clean
