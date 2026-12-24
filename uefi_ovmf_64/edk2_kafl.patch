@@ -1,84 +1,72 @@
-## Automatic binary patch by kAFL does not work - inject manual hypercall here.
-## Also remove the delay to launch the target binary via startup.nsh
-diff --git a/ShellPkg/Application/Shell/Shell.c b/ShellPkg/Application/Shell/Shell.c
-index df00adfdfa..b91ec42e41 100644
---- a/ShellPkg/Application/Shell/Shell.c
-+++ b/ShellPkg/Application/Shell/Shell.c
-@@ -990,7 +990,7 @@ ProcessCommandLine (
-   ShellInfoObject.ShellInitSettings.BitUnion.Bits.Delay        = FALSE;
-   ShellInfoObject.ShellInitSettings.BitUnion.Bits.Exit         = FALSE;
-   ShellInfoObject.ShellInitSettings.BitUnion.Bits.NoNest       = FALSE;
--  ShellInfoObject.ShellInitSettings.Delay                      = 5;
-+  ShellInfoObject.ShellInitSettings.Delay                      = 0;
+diff --git a/MdePkg/Library/BaseLib/CpuDeadLoop.c b/MdePkg/Library/BaseLib/CpuDeadLoop.c
+index 01e7b4def7..9961981092 100644
+--- a/MdePkg/Library/BaseLib/CpuDeadLoop.c
++++ b/MdePkg/Library/BaseLib/CpuDeadLoop.c
+@@ -8,6 +8,7 @@
  
-   //
-   // Start LoopVar at 0 to parse only optional arguments at Argv[0]
-diff --git a/UefiCpuPkg/Library/CpuExceptionHandlerLib/Ia32/ArchExceptionHandler.c b/UefiCpuPkg/Library/CpuExceptionHandlerLib/Ia32/ArchExceptionHandler.c
-index 1aafb7dac1..cb3bdcc941 100644
---- a/UefiCpuPkg/Library/CpuExceptionHandlerLib/Ia32/ArchExceptionHandler.c
-+++ b/UefiCpuPkg/Library/CpuExceptionHandlerLib/Ia32/ArchExceptionHandler.c
-@@ -398,6 +398,22 @@ DumpCpuContext (
-     );
- }
+ #include <Base.h>
+ #include <Library/BaseLib.h>
++#include <nyx_api.h>
  
-+#ifndef uint32_t
-+#define uint32_t UINT32
-+#endif
-+
-+#define HYPERCALL_KAFL_RAX_ID           0x01f
-+#define HYPERCALL_KAFL_PANIC            8
-+
-+static void kAFL_hypercall(uint32_t rbx, uint32_t rcx)
-+{
-+	uint32_t rax = HYPERCALL_KAFL_RAX_ID;
-+    asm ("movl %0, %%ecx;" : : "r"(rcx));
-+    asm ("movl %0, %%ebx;" : : "r"(rbx));
-+    asm ("movl %0, %%eax;" : : "r"(rax));
-+    asm ("vmcall");
-+}
-+
- /**
-   Display CPU information.
+ static volatile UINTN  mDeadLoopComparator = 0;
  
-@@ -424,4 +440,6 @@ DumpImageAndCpuContent (
-   } else {
-     DumpModuleImageInfo (SystemContext.SystemContextIa32->Eip);
+@@ -28,6 +29,11 @@ CpuDeadLoop (
+ {
+   volatile UINTN  Index;
+ 
++  // kAFL: report an ASSERT or a fatal exception now, rather than as a timeout
++  if (nyx_get_cpu_type () != nyx_cpu_none) {
++    kAFL_hypercall (HYPERCALL_KAFL_PANIC, 0);
++  }
++
+   for (Index = mDeadLoopComparator; Index == mDeadLoopComparator;) {
+     CpuPause ();
    }
-+
-+  kAFL_hypercall(HYPERCALL_KAFL_PANIC, 0);
- }
-diff --git a/UefiCpuPkg/Library/CpuExceptionHandlerLib/X64/ArchExceptionHandler.c b/UefiCpuPkg/Library/CpuExceptionHandlerLib/X64/ArchExceptionHandler.c
-index 894c1cfb75..409116bcf2 100644
---- a/UefiCpuPkg/Library/CpuExceptionHandlerLib/X64/ArchExceptionHandler.c
-+++ b/UefiCpuPkg/Library/CpuExceptionHandlerLib/X64/ArchExceptionHandler.c
-@@ -398,6 +398,22 @@ DumpCpuContext (
-     );
- }
+diff --git a/MdePkg/Library/BaseLib/Ia32/GccInline.c b/MdePkg/Library/BaseLib/Ia32/GccInline.c
+index dab20c8aa2..2b5afbf9c2 100644
+--- a/MdePkg/Library/BaseLib/Ia32/GccInline.c
++++ b/MdePkg/Library/BaseLib/Ia32/GccInline.c
+@@ -8,6 +8,7 @@
+ **/
  
-+#ifndef uint64_t
-+#define uint64_t UINT64
-+#endif
-+
-+#define HYPERCALL_KAFL_RAX_ID           0x01f
-+#define HYPERCALL_KAFL_PANIC            8
-+
-+static inline void kAFL_hypercall(uint64_t rbx, uint64_t rcx)
-+{
-+    uint64_t rax = HYPERCALL_KAFL_RAX_ID;
-+    asm ("movq %0, %%rcx;" : : "r"(rcx));
-+    asm ("movq %0, %%rbx;" : : "r"(rbx));
-+    asm ("movq %0, %%rax;" : : "r"(rax));
-+    asm ("vmcall");
-+}
-+
+ #include "BaseLibInternals.h"
++#include <nyx_api.h>
+ 
  /**
-   Display CPU information.
- 
-@@ -424,4 +440,7 @@ DumpImageAndCpuContent (
-   } else {
-     DumpModuleImageInfo (SystemContext.SystemContextX64->Rip);
-   }
+   Used to serialize load and store operations.
+@@ -57,6 +58,11 @@ CpuBreakpoint (
+   VOID
+   )
+ {
++  // kAFL: report the breakpoint as a crash
++  if (nyx_get_cpu_type () != nyx_cpu_none) {
++    kAFL_hypercall (HYPERCALL_KAFL_PANIC, 0);
++  }
 +
-+  kAFL_hypercall(HYPERCALL_KAFL_PANIC, 0);
-+
+   __asm__ __volatile__ ("int $3");
  }
+ 
+diff --git a/MdePkg/Library/BaseLib/X64/GccInline.c b/MdePkg/Library/BaseLib/X64/GccInline.c
+index c21eb0622e..2b087a535e 100644
+--- a/MdePkg/Library/BaseLib/X64/GccInline.c
++++ b/MdePkg/Library/BaseLib/X64/GccInline.c
+@@ -8,6 +8,7 @@
+ **/
+ 
+ #include "BaseLibInternals.h"
++#include <nyx_api.h>
+ 
+ /**
+   Used to serialize load and store operations.
+@@ -57,6 +58,11 @@ CpuBreakpoint (
+   VOID
+   )
+ {
++  // kAFL: report the breakpoint as a crash
++  if (nyx_get_cpu_type () != nyx_cpu_none) {
++    kAFL_hypercall (HYPERCALL_KAFL_PANIC, 0);
++  }
++
+   __asm__ __volatile__ ("int $3");
+ }
+ 

@@ -8,8 +8,8 @@
 
 set -e
 
-EDK2_REPO="https://github.com/IntelLabs/kafl.edk2.git"
-EDK2_BRANCH="kafl/edk2-2c17d676e4"
+EDK2_REPO="https://github.com/tianocore/edk2.git"
+EDK2_TAG="edk2-stable202611"
 
 function usage() {
   cat >&2 << HERE
@@ -25,7 +25,7 @@ Targets:
   fuzz           - fuzz sample agent in kAFL
   noise <file>   - process <file> in trace mode to collect coverage info
   cov <dir>      - process <dir> in trace mode to collect coverage info
-  edk2           - download edk2 branch + build deps
+  edk2           - download edk2 $EDK2_TAG + build deps
   dxe_null       - build kAFL Dxe NULL Fuzzing platform
   ovmf           - Build genuine OVMF platform, for post DXE fuzzing
   app            - Build application the harness
@@ -43,15 +43,18 @@ function install_edk2()
   # needs nasm, iasl, uuid-dev and g++-multilib: see the Dockerfile at the repository root
   # download + apply patch unless install folder already exists
   if [ -d $EDK2_ROOT ]; then
+    [ "$(git -C $EDK2_ROOT describe --tags --exact-match 2>/dev/null)" = "$EDK2_TAG" ] ||
+      fail "$EDK2_ROOT is not $EDK2_TAG, remove it to download $EDK2_TAG"
     echo "[*] Folder exists, assume it is already patched.."
     pushd $EDK2_ROOT
   else
-    git clone "$EDK2_REPO" "$EDK2_ROOT"
+    git clone --branch "$EDK2_TAG" "$EDK2_REPO" "$EDK2_ROOT"
     pushd "$EDK2_ROOT"
-    git checkout "$EDK2_BRANCH"
-    git submodule update --init --recursive
-    patch -p1 < $SCRIPT_ROOT/edk2_kafl.patch || exit
-    patch -p1 < $SCRIPT_ROOT/edk2_kafl_ovmf.patch || exit
+    # subhook is a dead upstream repository, only edk2's own unit tests use it
+    git submodule update --init --depth 1 $(git config -f .gitmodules --get-regexp path | awk '{print $2}' | grep -v SubhookLib)
+    # CpuDeadLoop()/CpuBreakpoint() issue kAFL hypercalls (edk2_kafl.patch)
+    ln -s ../../../../nyx_api.h MdePkg/Include/nyx_api.h
+    git apply $SCRIPT_ROOT/edk2_kafl.patch $SCRIPT_ROOT/edk2_kafl_ovmf.patch || exit
   fi
   make -C BaseTools -j $(nproc)
   export EDK_TOOLS_PATH=$PWD/BaseTools
@@ -68,7 +71,7 @@ function build_ovmf()
 
   which build || fail "Could not find 'build' util. Abort."
 
-  build $BUILD_OPTS -p OvmfPkg/OvmfPkg${OVMF_DSC_ARCH}.dsc
+  build $BUILD_OPTS $SHELL_OPTS -p OvmfPkg/OvmfPkg${OVMF_DSC_ARCH}.dsc
 
   echo "Build done, copy target files.."
   cp -v Build/Ovmf${ARCH}/${BUILD}_${TOOL}/FV/OVMF.fd $TARGET_BIN
@@ -94,7 +97,7 @@ function build_platform()
 
   # Already built with my OVMF platform
   # @see in kAFLDxeHarnessPkg/App/kAFLApp.inf
-  build $BUILD_OPTS $3 -p "$1/kAFLDxePlatform${OVMF_DSC_ARCH}.dsc"
+  build $BUILD_OPTS $SHELL_OPTS $3 -p "$1/kAFLDxePlatform${OVMF_DSC_ARCH}.dsc"
 
   echo "Build done, copy target files.."
   # Copy new platform
@@ -214,7 +217,7 @@ BUILD=DEBUG
 #ARCH=IA32
 ARCH=X64
 #ARCH=3264
-TOOL=GCC5
+TOOL=GCC
 
 APP=TestBMP
 APP=TestDecompress
@@ -226,10 +229,6 @@ if test $ARCH = "X64"
 then
   BUILD_OPTS="-a X64"
   OVMF_DSC_ARCH="X64"
-elif test $ARCH = "IA32"
-then
-  BUILD_OPTS="-a IA32"
-  OVMF_DSC_ARCH="Ia32"
 elif test $ARCH = "3264"
 then
   BUILD_OPTS="-a IA32 -a X64"
@@ -242,6 +241,9 @@ BUILD_OPTS="${BUILD_OPTS} \
     -t ${TOOL} \
     -b ${BUILD} \
     -n $(nproc)"
+
+# boot the EFI shell's startup.nsh without the 5 s countdown
+SHELL_OPTS="--pcd gEfiShellPkgTokenSpaceGuid.PcdShellDefaultDelay=0"
 
 
 CMD=$1; shift || usage

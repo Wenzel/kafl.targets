@@ -1,120 +1,67 @@
-diff --git a/OvmfPkg/OvmfPkgIa32.fdf b/OvmfPkg/OvmfPkgIa32.fdf
-index 7023ade8ce..54ba115345 100644
---- a/OvmfPkg/OvmfPkgIa32.fdf
-+++ b/OvmfPkg/OvmfPkgIa32.fdf
-@@ -11,7 +11,7 @@
- ################################################################################
+diff --git a/OvmfPkg/Include/Fdf/kAFLDxeNone.fdf.inc b/OvmfPkg/Include/Fdf/kAFLDxeNone.fdf.inc
+new file mode 100644
+index 0000000000..964fa51977
+--- /dev/null
++++ b/OvmfPkg/Include/Fdf/kAFLDxeNone.fdf.inc
+@@ -0,0 +1,3 @@
++## @file
++#  kAFL: default (empty) DXEFV fragment, see KAFL_DXE_FDF_INC in OvmfPkgX64.dsc
++##
+diff --git a/OvmfPkg/OvmfPkgIa32X64.dsc b/OvmfPkg/OvmfPkgIa32X64.dsc
+index d46d9053e9..75e6cc46f3 100644
+--- a/OvmfPkg/OvmfPkgIa32X64.dsc
++++ b/OvmfPkg/OvmfPkgIa32X64.dsc
+@@ -35,6 +35,12 @@
+   DEFINE SOURCE_DEBUG_ENABLE     = FALSE
+   DEFINE DEBUG_TO_MEM            = FALSE
  
- [Defines]
--!include OvmfPkgDefines.fdf.inc
-+!include OvmfPkg/OvmfPkgDefines.fdf.inc
++  #
++  # kAFL: FDF fragment included in DXEFV. A platform that includes this DSC
++  # redefines it to add its own DXE modules.
++  #
++  DEFINE KAFL_DXE_FDF_INC        = OvmfPkg/Include/Fdf/kAFLDxeNone.fdf.inc
++
+ !include OvmfPkg/Include/Dsc/OvmfTpmDefines.dsc.inc
  
- #
- # Build the variable store and the firmware code as one unified flash device
-@@ -24,7 +24,7 @@ ErasePolarity = 1
- BlockSize     = $(BLOCK_SIZE)
- NumBlocks     = $(FW_BLOCKS)
- 
--!include VarStore.fdf.inc
-+!include OvmfPkg/VarStore.fdf.inc
- 
- $(VARS_SIZE)|$(FVMAIN_SIZE)
- FV = FVMAIN_COMPACT
-@@ -43,7 +43,7 @@ ErasePolarity = 1
- BlockSize     = $(BLOCK_SIZE)
- NumBlocks     = $(VARS_BLOCKS)
- 
--!include VarStore.fdf.inc
-+!include OvmfPkg/VarStore.fdf.inc
- 
- [FD.OVMF_CODE]
- BaseAddress   = $(CODE_BASE_ADDRESS)
-@@ -410,7 +410,7 @@ FILE FV_IMAGE = 9E21FD93-9C72-4c15-8C4B-E77F1DB2D792 {
-    }
-  }
- 
--!include FvmainCompactScratchEnd.fdf.inc
-+!include OvmfPkg/FvmainCompactScratchEnd.fdf.inc
- 
- ################################################################################
- 
+   #
 diff --git a/OvmfPkg/OvmfPkgIa32X64.fdf b/OvmfPkg/OvmfPkgIa32X64.fdf
-index 80de4fa2c0..43edcc3ceb 100644
+index 8769660d34..7552f7c101 100644
 --- a/OvmfPkg/OvmfPkgIa32X64.fdf
 +++ b/OvmfPkg/OvmfPkgIa32X64.fdf
-@@ -11,7 +11,7 @@
- ################################################################################
- 
- [Defines]
--!include OvmfPkgDefines.fdf.inc
-+!include OvmfPkg/OvmfPkgDefines.fdf.inc
- 
- #
- # Build the variable store and the firmware code as one unified flash device
-@@ -24,7 +24,7 @@ ErasePolarity = 1
- BlockSize     = $(BLOCK_SIZE)
- NumBlocks     = $(FW_BLOCKS)
- 
--!include VarStore.fdf.inc
-+!include OvmfPkg/VarStore.fdf.inc
- 
- $(VARS_SIZE)|$(FVMAIN_SIZE)
- FV = FVMAIN_COMPACT
-@@ -43,7 +43,7 @@ ErasePolarity = 1
- BlockSize     = $(BLOCK_SIZE)
- NumBlocks     = $(VARS_BLOCKS)
- 
--!include VarStore.fdf.inc
-+!include OvmfPkg/VarStore.fdf.inc
- 
- [FD.OVMF_CODE]
- BaseAddress   = $(CODE_BASE_ADDRESS)
-@@ -413,7 +413,7 @@ FILE FV_IMAGE = 9E21FD93-9C72-4c15-8C4B-E77F1DB2D792 {
-    }
-  }
- 
--!include FvmainCompactScratchEnd.fdf.inc
-+!include OvmfPkg/FvmainCompactScratchEnd.fdf.inc
+@@ -336,6 +336,7 @@ INF  OvmfPkg/WsmtDxe/WsmtDxe.inf
+ !include OvmfPkg/Include/Fdf/MorLock.fdf.inc
+ !include OvmfPkg/Include/Fdf/OvmfRngDxe.fdf.inc
+ !include OvmfPkg/Include/Fdf/OvmfOptHw.fdf.inc
++!include $(KAFL_DXE_FDF_INC)
  
  ################################################################################
  
+diff --git a/OvmfPkg/OvmfPkgX64.dsc b/OvmfPkg/OvmfPkgX64.dsc
+index 9b865a5e8f..9ff49a543b 100644
+--- a/OvmfPkg/OvmfPkgX64.dsc
++++ b/OvmfPkg/OvmfPkgX64.dsc
+@@ -37,6 +37,12 @@
+   DEFINE CC_MEASUREMENT_ENABLE   = TRUE
+   DEFINE DEBUG_TO_MEM            = FALSE
+ 
++  #
++  # kAFL: FDF fragment included in DXEFV. A platform that includes this DSC
++  # redefines it to add its own DXE modules.
++  #
++  DEFINE KAFL_DXE_FDF_INC        = OvmfPkg/Include/Fdf/kAFLDxeNone.fdf.inc
++
+ !include OvmfPkg/Include/Dsc/OvmfTpmDefines.dsc.inc
+ 
+   #
 diff --git a/OvmfPkg/OvmfPkgX64.fdf b/OvmfPkg/OvmfPkgX64.fdf
-index c0f5a1ef3c..5c18a53da7 100644
+index dd42cf005d..542f500c03 100644
 --- a/OvmfPkg/OvmfPkgX64.fdf
 +++ b/OvmfPkg/OvmfPkgX64.fdf
-@@ -11,7 +11,7 @@
- ################################################################################
+@@ -387,6 +387,7 @@ INF OvmfPkg/Tcg/TdTcg2Dxe/TdTcg2Dxe.inf
+ !include OvmfPkg/Include/Fdf/MorLock.fdf.inc
+ !include OvmfPkg/Include/Fdf/OvmfRngDxe.fdf.inc
+ !include OvmfPkg/Include/Fdf/OvmfOptHw.fdf.inc
++!include $(KAFL_DXE_FDF_INC)
  
- [Defines]
--!include OvmfPkgDefines.fdf.inc
-+!include OvmfPkg/OvmfPkgDefines.fdf.inc
- 
- #
- # Build the variable store and the firmware code as one unified flash device
-@@ -24,7 +24,7 @@ ErasePolarity = 1
- BlockSize     = $(BLOCK_SIZE)
- NumBlocks     = $(FW_BLOCKS)
- 
--!include VarStore.fdf.inc
-+!include OvmfPkg/VarStore.fdf.inc
- 
- $(VARS_SIZE)|$(FVMAIN_SIZE)
- FV = FVMAIN_COMPACT
-@@ -43,7 +43,7 @@ ErasePolarity = 1
- BlockSize     = $(BLOCK_SIZE)
- NumBlocks     = $(VARS_BLOCKS)
- 
--!include VarStore.fdf.inc
-+!include OvmfPkg/VarStore.fdf.inc
- 
- [FD.OVMF_CODE]
- BaseAddress   = $(CODE_BASE_ADDRESS)
-@@ -440,7 +440,7 @@ FILE FV_IMAGE = 9E21FD93-9C72-4c15-8C4B-E77F1DB2D792 {
-    }
-  }
- 
--!include FvmainCompactScratchEnd.fdf.inc
-+!include OvmfPkg/FvmainCompactScratchEnd.fdf.inc
- 
- ################################################################################
- 
+   #
+   # Smbios Measurement support
