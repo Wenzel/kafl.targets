@@ -1,53 +1,64 @@
-ifndef KAFL_ROOT
-$(error KAFL_ROOT is not set. Run "make env" at kAFL root repository)
-endif
-
 MAKEF_DIR := $(shell dirname $(realpath $(firstword $(MAKEFILE_LIST))))
 
 # Paths
-EXAMPLES_ROOT := $(KAFL_ROOT)/examples
-LINUX_AGENT_DIR := $(EXAMPLES_ROOT)/linux-user/linux_kafl_agent
-GEN_INITRD_DIR := $(EXAMPLES_ROOT)/linux-user/scripts
+LINUX_USER_DIR := $(realpath $(MAKEF_DIR)/..)
+LINUX_AGENT_DIR := $(LINUX_USER_DIR)/linux_kafl_agent
+GEN_INITRD_DIR := $(LINUX_USER_DIR)/scripts
 INITRD_MODULES_STAGING_DIR := $(GEN_INITRD_DIR)/modules
 DVKM_DIR := $(MAKEF_DIR)/Damn_Vulnerable_Kernel_Module
 
 # Artifacts
+LINUX_AGENT_CONFIG := $(LINUX_AGENT_DIR)/.config
 LINUX_AGENT_BZIMAGE := $(LINUX_AGENT_DIR)/arch/x86/boot/bzImage
 KAFL_INITRD_PATH := $(GEN_INITRD_DIR)/kafl_initrd.cpio.gz
 DVKM_PATH := $(DVKM_DIR)/dvkm.ko
 TEST_DVKM := $(DVKM_DIR)/test_dvkm
 
-# Configuration options for kernel build
-CONFIG_OPTS := \
-	--disable MODULE_SIG \
-	--enable DEBUG_INFO_DWARF5 \
-	--enable GDB_SCRIPTS
-
-ifdef DVKM_KASAN
-CONFIG_OPTS += --enable KASAN --enable KASAN_INLINE
+# Sanitizers to build the kernel and the module with, each one a fragment in
+# configs/. The choice is remembered: a plain "make" keeps the last one.
+#   make SANITIZERS="kasan ubsan"
+#   make SANITIZERS=                # back to no sanitizer
+SANITIZERS_STAMP := $(MAKEF_DIR)/.sanitizers
+SANITIZERS ?= $(file <$(SANITIZERS_STAMP))
+ifneq ($(strip $(SANITIZERS)),$(strip $(file <$(SANITIZERS_STAMP))))
+.PHONY: $(SANITIZERS_STAMP)
 endif
+CONFIG_FRAGMENTS := $(patsubst %,$(MAKEF_DIR)/configs/%.config,base $(SANITIZERS))
 
-.PHONY: all clean fuzz module initrd links
+# Kernel build jobs: a KASAN build takes about 500 MB per job
+JOBS ?= $(shell nproc)
+
+.PHONY: all clean fuzz module links FORCE
 
 # Default target
-all: $(KAFL_INITRD_PATH) $(LINUX_AGENT_BZIMAGE) $(DVKM_PATH) links
+all: $(KAFL_INITRD_PATH) module links
 
-# Build kernel bzImage
-$(LINUX_AGENT_BZIMAGE):
+$(SANITIZERS_STAMP):
+	echo "$(strip $(SANITIZERS))" > $@
+
+# Configure the kernel, again when the sanitizers or a fragment change
+$(LINUX_AGENT_CONFIG): $(CONFIG_FRAGMENTS) $(SANITIZERS_STAMP)
 	$(MAKE) -C $(LINUX_AGENT_DIR) x86_64_defconfig
-	cd $(LINUX_AGENT_DIR) && ./scripts/config $(CONFIG_OPTS)
+	cd $(LINUX_AGENT_DIR) && ./scripts/kconfig/merge_config.sh .config $(CONFIG_FRAGMENTS)
+
+# Build kernel bzImage. Always handed to kbuild, which tracks the kernel
+# sources: what depends on the bzImage is rebuilt only when it changed.
+$(LINUX_AGENT_BZIMAGE): $(LINUX_AGENT_CONFIG) FORCE
+	# options new to an updated kernel take their default
 	$(MAKE) -C $(LINUX_AGENT_DIR) olddefconfig
-	$(MAKE) -C $(LINUX_AGENT_DIR) -j $(shell nproc)
+	$(MAKE) -C $(LINUX_AGENT_DIR) -j $(JOBS)
 
-modules: $(LINUX_AGENT_BZIMAGE)
+FORCE:
+
+# Build initrd, with the modules of that kernel
+$(KAFL_INITRD_PATH): $(LINUX_AGENT_BZIMAGE)
+	rm -rf $(INITRD_MODULES_STAGING_DIR)
 	$(MAKE) -C $(LINUX_AGENT_DIR) modules_install INSTALL_MOD_PATH=$(INITRD_MODULES_STAGING_DIR)
-
-# Build initrd
-$(KAFL_INITRD_PATH): modules
+	rm -f $@
 	$(MAKE) -C $(GEN_INITRD_DIR)
 
-# Build dvkm.ko (and test_dvkm)
-$(DVKM_PATH):
+# Build dvkm.ko (and test_dvkm): kbuild tracks the sources and the kernel config
+module: $(LINUX_AGENT_BZIMAGE)
 	$(MAKE) -C $(DVKM_DIR) KRN_SOURCES=$(LINUX_AGENT_DIR)
 
 # Create symlinks in sharedir/
@@ -61,6 +72,7 @@ clean:
 	-$(MAKE) -C $(GEN_INITRD_DIR) $@
 	-$(MAKE) -C $(DVKM_DIR) KRN_SOURCES=$(LINUX_AGENT_DIR) $@
 	-$(MAKE) -C $(LINUX_AGENT_DIR) $@
+	rm -f $(SANITIZERS_STAMP)
 
 # Run fuzzer
 fuzz: all

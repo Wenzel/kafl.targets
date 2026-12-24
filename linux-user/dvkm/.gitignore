@@ -7,3 +7,6 @@ modules.order
 .modules.order.cmd
 .Module.symvers.cmd
 
+
+# last SANITIZERS built
+.sanitizers

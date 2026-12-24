@@ -4,5 +4,5 @@
 	branch = kafl
 [submodule "linux-user/linux-kafl-agent"]
 	path = linux-user/linux_kafl_agent
-	url = https://github.com/IntelLabs/kafl.linux.git
-	branch = agent_tutorial
+	url = https://github.com/Wenzel/kafl.linux.git
+	branch = agent_tutorial_v7.4
