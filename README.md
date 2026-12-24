@@ -16,7 +16,8 @@ make docker-zephyr       # zephyr_x86_32/ agent, APP=test|json|fs (large image)
 
 `make <target>` without the `docker-` prefix runs the same build natively;
 the `Dockerfile` lists the packages it needs. Fuzzing runs on the host with
-the kAFL stack, as described in each target's README.
+the kAFL stack, as described in each target's README; the Zephyr target runs
+kAFL in Docker as well.
 
 ## Hypercalls
 

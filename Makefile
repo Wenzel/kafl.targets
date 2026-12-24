@@ -1,5 +1,5 @@
 # Build the targets, natively or inside the Docker image (make docker-<target>).
-# Fuzzing needs the kAFL host stack: see each target's README.
+# Fuzzing needs the kAFL host stack, or Docker for Zephyr: see each target's README.
 
 IMAGE ?= kafl-targets
 DOCKER_RUN = docker run --rm -u $$(id -u):$$(id -g) -e HOME=/tmp -v $(CURDIR):/src -w /src
@@ -21,7 +21,7 @@ uefi:
 	cd uefi_ovmf_64 && ./run.sh edk2 && ./run.sh dxe_null && ./run.sh app
 
 zephyr:
-	$(MAKE) -C zephyr_x86_32
+	$(MAKE) -C zephyr_x86_32 DOCKER=0
 
 image:
 	docker build --target targets -t $(IMAGE) .
@@ -29,8 +29,8 @@ image:
 image-zephyr:
 	docker build --target zephyr -t $(IMAGE)-zephyr .
 
-docker-zephyr: image-zephyr
-	$(DOCKER_RUN) -e APP $(IMAGE)-zephyr make zephyr
+docker-zephyr:
+	$(MAKE) -C zephyr_x86_32
 
 docker-%: image
 	$(DOCKER_RUN) $(IMAGE) make $*
