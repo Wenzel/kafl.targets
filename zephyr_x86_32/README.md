@@ -38,8 +38,21 @@ same ones:
 ```shell
 kafl gui                                                    # campaign status
 kafl cov --resume --input $KAFL_WORKDIR                     # coverage of the corpus
-kafl debug --resume --action gdb --input $KAFL_WORKDIR/corpus/crash/payload_00001
+kafl debug --resume --action single --input $KAFL_WORKDIR/corpus/crash/payload_00001
+kafl debug --resume --action noise  --input $KAFL_WORKDIR/corpus/regular/payload_00001
 ```
+
+For a GDB session, start the VM halted in a workdir of its own and attach.
+QEMU reports x86-64 registers, so the 32-bit ELF is loaded for its symbols only:
+
+```shell
+kafl debug -w /dev/shm/kafl_zephyr_gdb --purge --action gdb --input <payload>
+gdb -ex 'target remote :1234' -ex 'add-symbol-file build/zephyr/zephyr.elf' \
+    -ex 'hbreak main' -ex 'continue'
+```
+
+Breakpoints are hit up to the root snapshot (`Target init done...`), not in the
+fuzzing loop behind it.
 
 A Zephyr fatal error ends in `k_sys_fatal_error_handler()`: kAFL records an
 oops as `kasan`, anything else (panic, CPU exception, assert, stack canary) as
