@@ -10,13 +10,8 @@
   SUPPORTED_ARCHITECTURES        = IA32|X64
   BUILD_TARGETS                  = NOOPT|DEBUG|RELEASE
   SKUID_IDENTIFIER               = DEFAULT
-  FLASH_DEFINITION               = kAFLDxePlatformNullPkg/kAFLDxePlatformIa32X64.fdf
+  DEFINE KAFL_DXE_FDF_INC        = kAFLDxePlatformNullPkg/kAFLDxe.fdf.inc
 
-  # Declared here but defined using build -D OPTION !
-  DEFINE SMM_REQUIRE = FALSE
-  DEFINE SECURE_BOOT_ENABLE = FALSE
-  DEFINE HTTP_BOOT_ENABLE = FALSE
-  DEFINE TLS_ENABLE = FALSE
 
 [LibraryClasses]
   kAFLAgentLib|kAFLAgentPkg/Library/kAFLAgentLib/kAFLAgentLib.inf

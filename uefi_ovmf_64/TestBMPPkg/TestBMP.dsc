@@ -16,6 +16,7 @@
   SKUID_IDENTIFIER               = DEFAULT
 
 [LibraryClasses]
+!include MdePkg/MdeLibs.dsc.inc
   DisplayUpdateProgressLib|MdeModulePkg/Library/DisplayUpdateProgressLibText/DisplayUpdateProgressLibText.inf
   kAFLAgentLib|kAFLAgentPkg/Library/kAFLAgentLib/kAFLAgentLib.inf
   BaseLib|MdePkg/Library/BaseLib/BaseLib.inf

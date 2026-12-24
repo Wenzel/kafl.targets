@@ -100,6 +100,44 @@ $ FAKE_HDA=$PWD/targets/uefi_ovmf_64/fake_hda
 $ qemu-system-x86_64 -pflash bios.bin -hda fat:rw:$FAKE_HDA -net none -serial mon:stdio
 ```
 
+## Damn Vulnerable SMI Handler (DVSH)
+
+`DamnVulnerableSmmPkg` is an SMI handler with 50 intentional bugs, built into
+OVMF with SMM (q35) next to `DvshHarness`, a DXE driver that hands each kAFL
+payload to the handler through `EFI_SMM_COMMUNICATION_PROTOCOL` once the SMM
+protections are locked. `edk2_kafl.patch` turns `CpuDeadLoop()` and
+`CpuBreakpoint()` into kAFL panics, so an EDK2 `ASSERT` or a fatal exception is
+a crash at once instead of a timeout.
+
+A step selects the SMM protections:
+
+| Step | `PcdCpuSmmRestrictedMemoryAccess` | SMM Heap Guard |
+|:-:|:-:|:-:|
+| 1 | | |
+| 2 | ✓ | |
+| 3 | | ✓ |
+| 4 | ✓ | ✓ |
+
+```
+$ ./run.sh edk2
+$ ./run.sh dvsh 2          # build into dvsh/step2/
+$ ./run.sh dvsh_replay 2   # one crafted seed per bug, prints each verdict
+$ ./run.sh dvsh_fuzz 2     # coverage-guided fuzzing of SMRAM
+```
+
+The `dvsh_*` commands run kAFL's configured QEMU (`qemu_path`, or
+`$KAFL_QEMU_PATH`) on a q35 machine with SMM; `$DVSH_QEMU_BASE` replaces the
+QEMU base arguments, e.g. for a QEMU without the `kAFL64-Hypervisor` CPU models.
+Seeds caught by `dvsh_replay`, all other seeds survive every step:
+
+| Seed | 1 | 2 | 3 | 4 |
+|---|:-:|:-:|:-:|:-:|
+| smm-callout, corrupted-function-pointer, double-free | ✓ | ✓ | ✓ | ✓ |
+| the 12 `*-oob-*-huge` seeds (non-canonical address) | ✓ | ✓ | ✓ | ✓ |
+| raw-read-mem, raw-write-mem, null-deref | | ✓ | | ✓ |
+| heap-oob-read/write-overflow-1byte | | | ✓ | ✓ |
+| **Caught** | **15** | **18** | **17** | **20** |
+
 ## References
 
 - https://github.com/shijunjing/edk2/tree/sanitizer
