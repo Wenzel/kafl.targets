@@ -28,10 +28,23 @@ CONFIG_FRAGMENTS := $(patsubst %,$(MAKEF_DIR)/configs/%.config,base $(SANITIZERS
 # Kernel build jobs: a KASAN build takes about 500 MB per job
 JOBS ?= $(shell nproc)
 
-.PHONY: all clean fuzz module links FORCE
+# Build and fuzz in Docker, DOCKER=0 (or no Docker) on the host:
+#   make fuzz
+#   make kafl ARGS="cov --resume --input $KAFL_WORKDIR"
+include $(LINUX_USER_DIR)/../docker.mk
 
-# Default target
+.PHONY: all image clean fuzz kafl module links FORCE
+
+ifeq ($(DOCKER),1)
+# this Makefile again, inside the image
+all: image
+	$(DOCKER_RUN) kafl-targets make DOCKER=0 SANITIZERS="$(SANITIZERS)" JOBS=$(JOBS)
+
+image:
+	$(MAKE) -C $(TARGETS_DIR) image
+else
 all: $(KAFL_INITRD_PATH) module links
+endif
 
 $(SANITIZERS_STAMP):
 	echo "$(strip $(SANITIZERS))" > $@
@@ -70,10 +83,16 @@ links:
 # Clean all
 clean:
 	-$(MAKE) -C $(GEN_INITRD_DIR) $@
+	# vmcall goes into the initrd, with the libc of where it was built
+	-$(MAKE) -C $(LINUX_USER_DIR)/vmcall $@
 	-$(MAKE) -C $(DVKM_DIR) KRN_SOURCES=$(LINUX_AGENT_DIR) $@
 	-$(MAKE) -C $(LINUX_AGENT_DIR) $@
 	rm -f $(SANITIZERS_STAMP)
 
-# Run fuzzer
-fuzz: all
-	kafl fuzz --purge
+fuzz: ARGS ?= fuzz --purge
+fuzz: all kafl
+
+# any kafl command on the current build
+kafl:
+	mkdir -p $(KAFL_WORKDIR)
+	$(KAFL) $(ARGS)
