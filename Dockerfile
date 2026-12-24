@@ -20,7 +20,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         wget python3-venv xz-utils file make \
     && rm -rf /var/lib/apt/lists/*
 ENV PATH=/opt/venv/bin:$PATH
-# of the Zephyr modules, only FatFs (the fs app); the SDK version is the one Zephyr asks for
+# Of the Zephyr modules, only FatFs (the fs app). The SDK is the version Zephyr
+# asks for, x86 toolchain only, fetched without the rate-limited GitHub API.
 RUN python3 -m venv /opt/venv && pip install --no-cache-dir west \
     && west init --mr $ZEPHYR_VERSION -o=--depth=1 /opt/zephyrproject \
     && cd /opt/zephyrproject \
@@ -28,6 +29,9 @@ RUN python3 -m venv /opt/venv && pip install --no-cache-dir west \
     && west update --narrow -o=--depth=1 \
     && pip install --no-cache-dir -r zephyr/scripts/requirements-base.txt \
     && mkdir -m 777 zephyr/.cache \
-    && west sdk install -d /opt/zephyr-sdk -t x86_64-zephyr-elf
+    && sdk=$(cat zephyr/SDK_VERSION) && mkdir /opt/zephyr-sdk \
+    && wget -q -O- https://github.com/zephyrproject-rtos/sdk-ng/releases/download/v$sdk/zephyr-sdk-${sdk}_linux-x86_64_minimal.tar.xz \
+        | tar -xJ -C /opt/zephyr-sdk --strip-components=1 \
+    && /opt/zephyr-sdk/setup.sh -t x86_64-zephyr-elf
 ENV ZEPHYR_BASE=/opt/zephyrproject/zephyr \
     ZEPHYR_SDK_INSTALL_DIR=/opt/zephyr-sdk
