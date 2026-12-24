@@ -21,7 +21,7 @@ uefi:
 	cd uefi_ovmf_64 && ./run.sh edk2 && ./run.sh dxe_null && ./run.sh app
 
 zephyr:
-	./zephyr_x86_32/run.sh build TEST
+	$(MAKE) -C zephyr_x86_32
 
 image:
 	docker build --target targets -t $(IMAGE) .
@@ -30,7 +30,7 @@ image-zephyr:
 	docker build --target zephyr -t $(IMAGE)-zephyr .
 
 docker-zephyr: image-zephyr
-	$(DOCKER_RUN) $(IMAGE)-zephyr make zephyr
+	$(DOCKER_RUN) -e APP $(IMAGE)-zephyr make zephyr
 
 docker-%: image
 	$(DOCKER_RUN) $(IMAGE) make $*

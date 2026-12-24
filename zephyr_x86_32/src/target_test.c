@@ -9,13 +9,12 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#include <zephyr.h>
-#include <kernel.h>
+#include <zephyr/kernel.h>
 
 #include <string.h>
 #include <sys/types.h>
 
-const size_t INPUT_LENGTH = 32;
+#define INPUT_LENGTH 32
 
 void target_init() {};
 

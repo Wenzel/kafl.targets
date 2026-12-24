@@ -137,7 +137,7 @@ static inline nyx_cpu_type_t nyx_get_cpu_type(void)
 	if (type != nyx_cpu_invalid)
 		return type;
 
-	asm volatile ("cpuid"
+	__asm__ volatile ("cpuid"
 				  : "=a"(a), "=b"(b), "=c"(c), "=d"(d)
 				  : "a"(0x80000004), "c"(0));
 
@@ -166,13 +166,13 @@ static inline uint32_t kAFL_hypercall(uint32_t p1, uint32_t p2)
 
 	if (nyx_get_cpu_type() == nyx_cpu_v2) {
 		nr = 0x8080801f;
-		asm volatile ("outl %%eax, %%dx"
+		__asm__ volatile ("outl %%eax, %%dx"
 					  : "+a"(nr)
 					  : "d"(0x5658), "b"(p1), "c"(p2));
 		return nr;
 	}
 	nr = HYPERCALL_KAFL_RAX_ID;
-	asm volatile ("vmcall"
+	__asm__ volatile ("vmcall"
 				  : "=a" (nr)
 				  : "a"(nr), "b"(p1), "c"(p2));
 	return nr;
@@ -184,13 +184,13 @@ static inline uint64_t kAFL_hypercall(uint64_t p1, uint64_t p2)
 
 	if (nyx_get_cpu_type() == nyx_cpu_v2) {
 		nr = 0x8080801f;
-		asm volatile ("outl %%eax, %%dx"
+		__asm__ volatile ("outl %%eax, %%dx"
 					  : "+a"(nr)
 					  : "d"(0x5658), "b"(p1), "c"(p2));
 		return nr;
 	}
 	nr = HYPERCALL_KAFL_RAX_ID;
-	asm volatile ("vmcall"
+	__asm__ volatile ("vmcall"
 				  : "=a" (nr)
 				  : "a"(nr), "b"(p1), "c"(p2));
 	return nr;
