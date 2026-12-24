@@ -29,6 +29,13 @@ Targets:
   dxe_null       - build kAFL Dxe NULL Fuzzing platform
   ovmf           - Build genuine OVMF platform, for post DXE fuzzing
   app            - Build application the harness
+
+Damn Vulnerable SMI Handler (DVSH), <step> selects the SMM protections:
+  1 none, 2 PcdCpuSmmRestrictedMemoryAccess, 3 SMM heap guard, 4 both
+
+  dvsh <step>          - build OVMF+SMM with DVSH and its harness into dvsh/step<step>/
+  dvsh_replay <step>   - run one crafted seed per DVSH bug in kAFL, print the verdicts
+  dvsh_fuzz <step>     - fuzz DVSH in kAFL (extra arguments go to kafl fuzz)
 HERE
   exit
 }
@@ -117,6 +124,39 @@ function build_null()
   build_platform kAFLDxePlatformNullPkg kAFLNull "$EXTRA"
 }
 
+function build_dvsh()
+{
+  local pt=FALSE hg=FALSE
+  case "$1" in
+    1) ;;
+    2) pt=TRUE ;;
+    3) hg=TRUE ;;
+    4) pt=TRUE; hg=TRUE ;;
+    *) usage ;;
+  esac
+  test $ARCH = "X64" || fail "DVSH is built for ARCH=X64 only"
+
+  [ -d $EDK2_ROOT/BaseTools ] || fail "Please set correct \$EDK2_ROOT"
+  pushd $EDK2_ROOT
+  export PACKAGES_PATH=$SCRIPT_ROOT
+  export EDK_TOOLS_PATH=$PWD/BaseTools
+  . edksetup.sh BaseTools
+
+  which build || fail "Could not find 'build' util. Abort."
+
+  build $BUILD_OPTS -p kAFLDvshPlatformPkg/kAFLDvshPlatformX64.dsc \
+    -D SMM_REQUIRE=TRUE -D DEBUG_ON_SERIAL_PORT \
+    -D DVSH_PT_PROTECT=$pt -D DVSH_HEAP_GUARD=$hg
+
+  echo "Build done, copy target files.."
+  local out=$DVSH_ROOT/step$1
+  mkdir -p $out
+  cp -v Build/kAFLDvsh/${BUILD}_${TOOL}/FV/OVMF_CODE.fd $out
+  cp -v Build/kAFLDvsh/${BUILD}_${TOOL}/FV/OVMF_VARS.fd $out
+  cp -v Build/kAFLDvsh/${BUILD}_${TOOL}/X64/DamnVulnerableSmmPkg/DvshSmi/DvshSmi/DEBUG/DvshSmi.debug $out
+  popd
+}
+
 function build_app()
 {
   [ -d $EDK2_ROOT/BaseTools ] || ( echo "Please set correct EDK2_ROOT"; exit )
@@ -145,6 +185,53 @@ function fuzz()
     --qemu-extra="-hda fat:rw:$SCRIPT_ROOT/fake_hda" \
     --work-dir /dev/shm/kafl_uefi \
     $KAFL_OPTS $*
+}
+
+# q35 (SMM), firmware on secure pflash, on the qemu-libafl-bridge QEMU: each
+# worker boots to its own root snapshot, the variable store is never written back.
+function dvsh_kafl()
+{
+  local cmd=$1 step=$2; shift 2
+  local img=$DVSH_ROOT/step$step
+  test -f $img/OVMF_CODE.fd || fail "No $img/OVMF_CODE.fd, run '$0 dvsh $step' first"
+  test -x $DVSH_QEMU || fail "No qemu-libafl-bridge build at $DVSH_QEMU"
+  kafl $cmd \
+    --qemu-path=$DVSH_QEMU \
+    --qemu-base="$DVSH_QEMU_BASE" \
+    --qemu-extra="-drive if=pflash,format=raw,unit=0,readonly=on,file=$img/OVMF_CODE.fd -drive if=pflash,format=raw,unit=1,snapshot=on,file=$img/OVMF_VARS.fd" \
+    $DVSH_RANGE "$@"
+}
+
+function dvsh_fuzz()
+{
+  local step=$1; shift
+  # The bridge's nyx device has no Redqueen. An SMI can outlast the 1 ms soft
+  # timeout under load: --t-check confirms each timeout against the hard one.
+  dvsh_kafl fuzz $step --purge --work-dir /dev/shm/kafl_dvsh_step$step -p 8 --t-check "$@"
+}
+
+function dvsh_replay()
+{
+  local step=$1
+  local img=$DVSH_ROOT/step$step
+  local work=/dev/shm/kafl_dvsh_step$step
+  local seeds=$DVSH_ROOT/seeds-step$step
+
+  # Boot once: takes the snapshot and logs where SMM loaded DvshSmi
+  dvsh_kafl debug $step --action single --purge --work-dir $work --input /dev/null > /dev/null 2>&1 || true
+  grep -q "DVSH harness: CommBuffer" $work/serial_1337.log ||
+    fail "step $step never reached the harness, see $work/serial_1337.log"
+  rm -rf $seeds
+  python3 $SCRIPT_ROOT/dvsh_gen_seeds.py $seeds --boot-log $work/serial_1337.log --symbols $img/DvshSmi.debug
+
+  local seed reason caught=0 total=0
+  for seed in $seeds/*; do
+    reason=$(dvsh_kafl debug $step --action single --resume --work-dir $work --input $seed 2>&1 | sed -n 's/^Exit reason: //p')
+    printf "%-42s %s\n" "$(basename $seed)" "${reason:-error}"
+    total=$((total + 1))
+    [ "$reason" = "regular" ] || caught=$((caught + 1))
+  done
+  echo "$caught of $total caught"
 }
 
 function noise()
@@ -204,10 +291,19 @@ EDK2_ROOT=$SCRIPT_ROOT/edk2.git
 ## Fuzzer / Target Configuration
 ##
 
-KAFL_CONFIG_FILE="$SCRIPT_ROOT/kafl.yaml"
+export KAFL_CONFIG_FILE="$SCRIPT_ROOT/kafl.yaml"
 KAFL_OPTS="--redqueen --grimoire -p 8"
 TARGET_BIN=$SCRIPT_ROOT/bios.bin
 TARGET_RANGE="-ip0 0x2000000-0x2F00000 -ip1 0xF000000-0xFF00000"
+
+DVSH_ROOT=$SCRIPT_ROOT/dvsh
+# QEMU-Nyx 4.2 on a stock kernel (perf PT, VMware backdoor) injects a #DB at the
+# first NEXT_PAYLOAD after its root snapshot; the bridge does not.
+DVSH_QEMU=${DVSH_QEMU:-$KAFL_ROOT/qemu-bridge/build/qemu-system-x86_64}
+# The model-id tail is what nyx_api.h reads to pick the VMware backdoor
+DVSH_QEMU_BASE="-accel kvm -machine q35,smm=on,vmport=off -cpu Haswell-noTSX,-rdrand,stepping=4,model-id=\"Intel Core (Haswell)            NYX vCPU (NO-PT)\" -no-reboot -net none -display none -global driver=cfi.pflash01,property=secure,value=on"
+# SMRAM: the 16 MB extended TSEG QEMU offers at the top of the 256 MB of guest RAM
+DVSH_RANGE="-ip0 0xF000000-0x10000000"
 
 #BUILD=RELEASE
 BUILD=DEBUG
@@ -271,6 +367,17 @@ case $CMD in
     ;;
   "app")
     build_app
+    ;;
+  "dvsh")
+    build_dvsh $1
+    ;;
+  "dvsh_replay")
+    test -n "$1" || usage
+    dvsh_replay $1
+    ;;
+  "dvsh_fuzz")
+    test -n "$1" || usage
+    dvsh_fuzz "$@"
     ;;
   *)
     usage
