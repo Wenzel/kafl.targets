@@ -202,20 +202,34 @@ static void habort(char* msg){
 	kAFL_hypercall(HYPERCALL_KAFL_USER_ABORT, (uintptr_t)msg);
 }
 
+#if defined(MDE_CPU_X64) || defined(MDE_CPU_IA32)
+/*
+ * EDK2: AsciiVSPrint() takes EDK2's VA_LIST, the ms_abi one on X64 with GCC and
+ * Clang. A SysV va_list cast to it is read as the argument area, so hprintf is
+ * EFIAPI and uses EDK2's own macros, like every other EDK2 variadic function.
+ */
+static void EFIAPI hprintf(const char * format, ...)  __attribute__ ((unused));
+static void EFIAPI hprintf(const char * format, ...){
+	static char hprintf_buffer[HPRINTF_MAX_SIZE] __attribute__((aligned(4096)));
+
+	VA_LIST args;
+	VA_START(args, format);
+	AsciiVSPrint((char*)hprintf_buffer, HPRINTF_MAX_SIZE, format, args);
+	VA_END(args);
+	kAFL_hypercall(HYPERCALL_KAFL_PRINTF, (uintptr_t)hprintf_buffer);
+}
+#else
 static void hprintf(const char * format, ...)  __attribute__ ((unused));
 static void hprintf(const char * format, ...){
 	static char hprintf_buffer[HPRINTF_MAX_SIZE] __attribute__((aligned(4096)));
 
 	va_list args;
 	va_start(args, format);
-#if defined(MDE_CPU_X64) || defined(MDE_CPU_IA32)
-	AsciiVSPrint((char*)hprintf_buffer, HPRINTF_MAX_SIZE, format, (VA_LIST)args);
-#else
 	vsnprintf((char*)hprintf_buffer, HPRINTF_MAX_SIZE, format, args);
-#endif
 	kAFL_hypercall(HYPERCALL_KAFL_PRINTF, (uintptr_t)hprintf_buffer);
 	va_end(args);
 }
+#endif
 
 #define NYX_HOST_MAGIC  0x4878794e
 #define NYX_AGENT_MAGIC 0x4178794e
