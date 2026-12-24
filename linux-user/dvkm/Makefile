@@ -8,6 +8,7 @@ INITRD_MODULES_STAGING_DIR := $(GEN_INITRD_DIR)/modules
 DVKM_DIR := $(MAKEF_DIR)/Damn_Vulnerable_Kernel_Module
 
 # Artifacts
+LINUX_AGENT_CONFIG := $(LINUX_AGENT_DIR)/.config
 LINUX_AGENT_BZIMAGE := $(LINUX_AGENT_DIR)/arch/x86/boot/bzImage
 KAFL_INITRD_PATH := $(GEN_INITRD_DIR)/kafl_initrd.cpio.gz
 DVKM_PATH := $(DVKM_DIR)/dvkm.ko
@@ -27,7 +28,7 @@ CONFIG_FRAGMENTS := $(patsubst %,$(MAKEF_DIR)/configs/%.config,base $(SANITIZERS
 # Kernel build jobs: a KASAN build takes about 500 MB per job
 JOBS ?= $(shell nproc)
 
-.PHONY: all clean fuzz module links
+.PHONY: all clean fuzz module links FORCE
 
 # Default target
 all: $(KAFL_INITRD_PATH) module links
@@ -35,11 +36,19 @@ all: $(KAFL_INITRD_PATH) module links
 $(SANITIZERS_STAMP):
 	echo "$(strip $(SANITIZERS))" > $@
 
-# Build kernel bzImage, again when the sanitizers or a fragment change
-$(LINUX_AGENT_BZIMAGE): $(CONFIG_FRAGMENTS) $(SANITIZERS_STAMP)
+# Configure the kernel, again when the sanitizers or a fragment change
+$(LINUX_AGENT_CONFIG): $(CONFIG_FRAGMENTS) $(SANITIZERS_STAMP)
 	$(MAKE) -C $(LINUX_AGENT_DIR) x86_64_defconfig
 	cd $(LINUX_AGENT_DIR) && ./scripts/kconfig/merge_config.sh .config $(CONFIG_FRAGMENTS)
+
+# Build kernel bzImage. Always handed to kbuild, which tracks the kernel
+# sources: what depends on the bzImage is rebuilt only when it changed.
+$(LINUX_AGENT_BZIMAGE): $(LINUX_AGENT_CONFIG) FORCE
+	# options new to an updated kernel take their default
+	$(MAKE) -C $(LINUX_AGENT_DIR) olddefconfig
 	$(MAKE) -C $(LINUX_AGENT_DIR) -j $(JOBS)
+
+FORCE:
 
 # Build initrd, with the modules of that kernel
 $(KAFL_INITRD_PATH): $(LINUX_AGENT_BZIMAGE)
