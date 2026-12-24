@@ -20,8 +20,10 @@ ifeq ($(DOCKER),1)
 # up in the kernel and relink it on every build.
 DOCKER_RUN = docker run --rm -h $$(hostname) -u $$(id -u):$$(id -g) -e HOME=/tmp -e PWD=$(CURDIR) \
 	-v $(TARGETS_DIR):$(TARGETS_DIR) -w $(CURDIR)
-# /dev/kvm for the VM, PERFMON for Intel PT through perf on a stock KVM host
-KAFL = $(DOCKER_RUN) $$([ -t 1 ] && echo -it) --device /dev/kvm --group-add $$(stat -c %g /dev/kvm) \
+# /dev/kvm for the VM, PERFMON for Intel PT through perf on a stock KVM host.
+# On a terminal, -it: Ctrl-C reaches kafl through the container's tty. Tested on
+# stdin, as stdout is the pipe of the command substitution.
+KAFL = $(DOCKER_RUN) $$([ -t 0 ] && echo -it) --device /dev/kvm --group-add $$(stat -c %g /dev/kvm) \
 	--cap-add PERFMON -e KAFL_WORKDIR=$(KAFL_WORKDIR) -v $(KAFL_WORKDIR):$(KAFL_WORKDIR) $(KAFL_IMAGE)
 else
 # kafl.yaml finds the target through PWD, also under "make -C"
