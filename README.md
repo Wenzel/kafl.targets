@@ -11,7 +11,7 @@ outputs written back to this checkout:
 make docker-linux-user   # linux-user/ agents and their initrd images
 make docker-windows      # windows_x86_64/ binaries (mingw)
 make docker-uefi         # uefi_ovmf_64/ firmware and harness (clones edk2)
-make docker-zephyr       # zephyr_x86_32/ TEST app (large image)
+make docker-zephyr       # zephyr_x86_32/ agent, APP=test|json|fs (large image)
 ```
 
 `make <target>` without the `docker-` prefix runs the same build natively;

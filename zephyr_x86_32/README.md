@@ -1,39 +1,47 @@
 # kAFL for Zephyr Example
 
-This folder contains example agents and helper scripts to get started with
-fuzzing Zephyr with kAFL.
+Example agents to get started with fuzzing Zephyr with kAFL. The agent in
+[src/main.c](src/main.c) is built with one target at a time:
 
-## Quick Steps
+| `APP`  | target                                                        |
+|--------|---------------------------------------------------------------|
+| `test` | [guarded `k_panic()` / `k_oops()`](src/target_test.c), default |
+| `json` | [`json_obj_parse()`](src/target_json.c)                       |
+| `fs`   | [FatFs](src/target_fs.c): the payload is the disk image       |
 
-The [run.sh](run.sh) helper script encapsulates the main use cases for download, build,
-fuzzing, as well as coverage and debug execution of a Zephyr target inside kAFL.
+## Build
 
-It is meant to run from the kAFL root folder, like so:
+From the root of this repository, inside the Docker image holding the Zephyr
+workspace and SDK:
 
-```
-./examples/zephyr_x86_32/run.sh zephyr       # fetch dependencies and install Zephyr (large!)
-./examples/zephyr_x86_32/run.sh build TEST   # build the `TEST` application
-./examples/zephyr_x86_32/run.sh fuzz -p 2    # fuzz the currently build application
-```
-
-By default, the fuzzer is launched with a temporary work directory in `/dev/shm/kafl_zephyr`
-and only prints limited status updates to the console. You can inspect the status of an
-ongoing or finished campaign using a number of tools:
-
-```
-WORKDIR=/dev/shm/kafl_zephyr # fuzzer workdir
-kafl_gui.py $WORKDIR         # interactive UI
-kafl_plot.py $WORKDIR        # print payloads discovered over time
-gnuplot -c $KAFL_ROOT/scripts/stats.plot $WORKDIR/stats.csv # plot fuzzer status
-mcat.py $KAFL_ROOT/config    # view detailed fuzzer configuration
+```shell
+make docker-zephyr            # APP=test
+make docker-zephyr APP=json
 ```
 
-The launch script encapsulates some more typical use cases (execute based on existing workdir!):
+Natively, with `ZEPHYR_BASE` set and the Zephyr SDK installed: `make APP=json`
+in this directory. The [Dockerfile](../Dockerfile) shows the setup.
 
-```
-# collect coverage information
-./examples/zephyr_x86_32/run.sh cov $WORKDIR
-# launch first crashing payload in a debug session (qemu -s -S)
-./examples/zephyr_x86_32/run.sh debug $WORKDIR/corpus/crash/payload_00001
+The app runs on `qemu_x86/atom/nommu`: QEMU-Nyx cannot walk 32-bit page tables.
+
+## Fuzz
+
+On the host, in the kAFL environment (`make env`) and from this directory:
+
+```shell
+kafl fuzz --purge --redqueen --grimoire -p 2
 ```
 
+[kafl.yaml](kafl.yaml) holds the VM settings, so the other kAFL tools take the
+same ones:
+
+```shell
+kafl gui                                                    # campaign status
+kafl cov --resume --input $KAFL_WORKDIR                     # coverage of the corpus
+kafl debug --resume --action gdb --input $KAFL_WORKDIR/corpus/crash/payload_00001
+```
+
+A Zephyr fatal error ends in `k_sys_fatal_error_handler()`: kAFL records an
+oops as `kasan`, anything else (panic, CPU exception, assert, stack canary) as
+`crash`. The agent submits the image's text section as the trace region, so no
+`-ip0` is needed.

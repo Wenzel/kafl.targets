@@ -1,87 +1,55 @@
 /*
- * Zephyr FS fuzzing sample
- *
- * This is not really working. Can you fix it?
- *
- * lsdir() function and other snippets taken from Zephyr RTOS project
- * samples/subsys/fs/fat_fs/src/main.c
+ * Zephyr FS fuzzing sample: the payload is a FAT disk image
  *
  * Copyright 2019-2020 Intel Corporation
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#include <zephyr.h>
-#include <kernel.h>
-#include <fs/fs.h>
+#include <zephyr/kernel.h>
+#include <zephyr/fs/fs.h>
+#include <zephyr/storage/disk_access.h>
 #include <ff.h>
 
-#include <string.h>
 #include <sys/types.h>
+
+/* the RAM disk of app.overlay */
+#define DISK "RAM"
+#define SECTOR_SIZE 512
+#define SECTOR_COUNT 128
 
 static FATFS fat_fs;
 static struct fs_mount_t mp = {
 	.type = FS_FATFS,
 	.fs_data = &fat_fs,
+	.mnt_point = "/" DISK ":",
+	/* a broken image fails to mount, it is not formatted */
+	.flags = FS_MOUNT_FLAG_NO_FORMAT,
 };
 
-static const char *disk_mount_pt = "/SD:";
-
-void target_init() {};
-
-static int lsdir(const char *path)
+void target_init()
 {
-    int res;
-    struct fs_dir_t dirp;
-    static struct fs_dirent entry;
-
-    /* Verify fs_opendir() */
-    res = fs_opendir(&dirp, path);
-    if (res) {
-        printk("Error opening dir %s [%d]\n", path, res);
-        return res;
-    }
-
-    printk("\nListing dir %s ...\n", path);
-    for (;;) {
-        /* Verify fs_readdir() */
-        res = fs_readdir(&dirp, &entry);
-
-        /* entry.name[0] == 0 means end-of-dir */
-        if (res || entry.name[0] == 0) {
-            break;
-        }
-
-        if (entry.type == FS_DIR_ENTRY_DIR) {
-            printk("[DIR ] %s\n", entry.name);
-        } else {
-            printk("[FILE] %s (size = %zu)\n",
-                entry.name, entry.size);
-        }
-    }
-
-    /* Verify fs_closedir() */
-    res = fs_closedir(&dirp);
-
-    return res;
+	disk_access_init(DISK);
 }
 
-ssize_t target_entry(void *buf, size_t len)
+ssize_t target_entry(const char *buf, size_t len)
 {
-	int rc = 0;
+	struct fs_dir_t dir;
+	struct fs_dirent entry;
 
-	mp.fs_data = buf;
-	mp.mnt_point = disk_mount_pt;
+	/* whole sectors only: the rest of the disk keeps the zeroes of the snapshot */
+	disk_access_write(DISK, buf, 0, MIN(len / SECTOR_SIZE, SECTOR_COUNT));
 
-	int res = fs_mount(&mp);
-
-	if (res == FR_OK) {
-		printk("Disk mounted.\n");
-		lsdir(disk_mount_pt);
-		fs_unmount(&mp);
-	} else {
-		printk("Error mounting disk.\n");
+	if (fs_mount(&mp) != 0) {
+		return 0;
 	}
 
-	return rc;
-}
+	fs_dir_t_init(&dir);
+	if (fs_opendir(&dir, mp.mnt_point) == 0) {
+		while (fs_readdir(&dir, &entry) == 0 && entry.name[0] != 0) {
+		}
+		fs_closedir(&dir);
+	}
 
+	fs_unmount(&mp);
+	return 0;
+}

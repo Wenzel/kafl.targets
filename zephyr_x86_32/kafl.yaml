@@ -1,0 +1,6 @@
+# kAFL configuration for the Zephyr agents: run kafl from this directory
+qemu_kernel: '@format {env[PWD]}/build/zephyr/zephyr.elf'
+qemu_memory: 32
+seed_dir: '@format {env[PWD]}/seeds'
+timeout_hard: 1
+timeout_soft: 0.05
