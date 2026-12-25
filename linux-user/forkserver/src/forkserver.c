@@ -40,8 +40,6 @@ uint8_t stdin_mode = 0;
 
 const bool allow_persistent = false; // = getenv()
 
-//extern uint32_t memlimit;
-
 long int random(void)
 {
 	return 0;
@@ -171,7 +169,6 @@ int (*main_orig)(int, char **, char **);
 
 int forkserver(int argc, char **argv, char **envp)
 {
-	struct rlimit r;
 	int fd = 0;
 	int pipefd[2];
 
@@ -194,9 +191,6 @@ int forkserver(int argc, char **argv, char **envp)
 	ERRNO_FAIL_ON(ret == -1, "pipe");
 #endif
 
-	//r.rlim_max = (rlim_t)(memlimit << 20);
-	//r.rlim_cur = (rlim_t)(memlimit << 20);
-
 	ret = dup2(open("/dev/null", O_WRONLY), STDOUT_FILENO);
 	ERRNO_FAIL_ON(ret == -1, "dup2(STDOUT)");
 	ret = dup2(open("/dev/null", O_WRONLY), STDERR_FILENO);
@@ -208,6 +202,11 @@ int forkserver(int argc, char **argv, char **envp)
 	}
 
 	agent_init(1);
+
+	/* The decoder reads the traced code through the page tables of this
+	 * process, the caller of GET_PAYLOAD: fault the whole target in. */
+	ret = mlockall(MCL_CURRENT | MCL_FUTURE);
+	ERRNO_FAIL_ON(ret == -1, "mlockall");
 
 	kAFL_payload *payload_buffer = malloc_resident_pages(PAYLOAD_MAX_SIZE / PAGE_SIZE);
 	kAFL_hypercall(HYPERCALL_KAFL_GET_PAYLOAD, (uintptr_t)payload_buffer);
@@ -274,10 +273,6 @@ int forkserver(int argc, char **argv, char **envp)
 			close(pipe_stdout_hprintf[0]);
 #endif
 
-#ifndef ASAN_BUILD
-			/* disable setrlimtit in case of ASAN builds... */
-			setrlimit(RLIMIT_AS, &r);
-#endif
 			struct itimerval timer;
 			//if (payload_buffer->redqueen_mode) {
 			//	timer.it_value.tv_sec = 10;
