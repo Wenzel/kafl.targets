@@ -31,6 +31,8 @@ vmcall hpush /proc/cpuinfo
 vmcall hpush /proc/filesystems
 vmcall hpush /proc/modules
 
+vmcall hget -x -o /fuzz fs_fuzzer
+
 if grep -q $FS /proc/filesystems; then
 	/fuzz/fs_fuzzer $FS
 else

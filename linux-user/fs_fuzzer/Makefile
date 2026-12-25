@@ -1,48 +1,11 @@
-all: debug
+# Filesystem fuzzer: mounts the payload as an ext4 image. See ../target.mk.
+TARGET := fs_fuzzer
+FUZZ_ARGS = fuzz --purge --seed-dir $(CURDIR)/seeds -t 4 -ts 2 -tc -p 2 \
+	--redqueen --grimoire --radamsa -D --funky --log-hprintf
 
-include ../Makefile.inc
-include $(LIBNYX_AGENT_ROOT)/Makefile.inc
+include ../target.mk
 
-KERNEL_IMAGE ?= /boot/vmlinuz-$$(uname -r)
-SHAREDIR ?= $$PWD/sharedir
-
-TARGET=fs_fuzzer
-
-CFLAGS += -Wall -I$(NYX_INCLUDE_PATH) -I$(LIBNYX_AGENT_INCLUDE)
-LIBS += $(LIBNYX_AGENT_STATIC)
-
-release: static
-
-static: CFLAGS += -static -O2
-static: $(TARGET)
-
-debug: CFLAGS += -g -O0 -DDEBUG
-debug: $(TARGET)
-
-asan: CFLAGS += -g -O0 -DDEBUG -fsanitize=address,undefined
-asan: $(TARGET)
-
-../vmcall/vmcall:
-	$(MAKE) -C $$(dirname $@)
-
-$(TARGET): LIBNYX_AGENT_BUILD
-$(TARGET): src/$(TARGET).c
-	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $< $(LIBS)
-
-$(TARGET).cpio.gz: $(TARGET) ../vmcall/vmcall
-	../scripts/gen_initrd.sh $@ $^
-
-test: $(TARGET).cpio.gz $(TARGET) seeds
-	@# default kAFL config enables Linux serial console, see $$KAFL_WORKDIR/serial_00.log
-	kafl fuzz \
-		--kernel $(KERNEL_IMAGE) \
-		--initrd $< \
-		--memory 512 \
-		--sharedir $(SHAREDIR) \
-		--seed-dir $$PWD/seeds/ \
-		-t 4 -ts 2 -tc -p 2 \
-		--redqueen --grimoire --radamsa -D --funky \
-		--purge --log-hprintf
+build: seeds
 
 seeds:
 	mkdir seeds
@@ -51,10 +14,10 @@ seeds:
 	mkfs.ext4 seeds/test_280.ext4 280
 
 clean:
-	rm -f $(TARGET) $(TARGET).cpio.gz
+	rm -f sharedir/$(TARGET)
 	rm -rf seeds
 
 tags:
-	ctags -R src $(NYX_INCLUDE_PATH)/nyx_api.h
+	ctags -R src ../../nyx_api.h
 
-.PHONY: tags test clean
+.PHONY: tags

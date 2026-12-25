@@ -1,0 +1,4 @@
+sharedir: '@format {env[PWD]}/sharedir'
+qemu_kernel: '@format {env[PWD]}/../linux_kafl_agent/arch/x86/boot/bzImage'
+qemu_initrd: '@format {env[PWD]}/../scripts/kafl_initrd.cpio.gz'
+qemu_memory: 512

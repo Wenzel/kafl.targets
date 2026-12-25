@@ -1,48 +1,12 @@
-all: debug
+# vmcall, the hypercall tool of the initrd: target.mk builds it. As a target,
+# its agent.sh prints the host configuration and returns.
+FUZZ_ARGS := fuzz --purge -v --log
 
-include ../Makefile.inc
-include $(LIBNYX_AGENT_ROOT)/Makefile.inc
+include ../target.mk
 
-KERNEL_IMAGE ?= /boot/vmlinuz-$$(uname -r)
-SHAREDIR ?= $$PWD/sharedir
-
-TARGET=vmcall
-
-CFLAGS += -Wall -I$(NYX_INCLUDE_PATH) -I$(LIBNYX_AGENT_INCLUDE)
-LIBS += $(LIBNYX_AGENT_STATIC)
-
-release: static
-
-static: CFLAGS += -static -O2
-static: $(TARGET)
-
-debug: CFLAGS += -g -O0 -DDEBUG
-debug: $(TARGET)
-
-asan: CFLAGS += -g -O0 -DDEBUG -fsanitize=address,undefined
-asan: $(TARGET)
-
-
-$(TARGET): src/$(TARGET).c
-	$(MAKE) -C $(LIBNYX_AGENT_ROOT)
-	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $< $(LIBS)
-
-$(TARGET).cpio.gz: $(TARGET)
-	../scripts/gen_initrd.sh $@ $^
-
-run: $(TARGET).cpio.gz
-	@# default kAFL config enables Linux serial console, see $$KAFL_WORKDIR/serial_00.log
-	kafl fuzz \
-		--kernel $(KERNEL_IMAGE) \
-		--initrd $< \
-		--memory 512 \
-		--sharedir $(SHAREDIR) \
-		--purge -v --log
-
-test:
-	$(MAKE) clean
-	$(MAKE) debug
-	$(MAKE) $(TARGET).cpio.gz
+# hget, hpush and hcat against test_agent.sh
+test: all
+	rm -rf testshare
 	@mkdir testshare
 	@dd if=/dev/random bs=1k count=1024 of=testshare/test_1M.bin
 	@dd if=/dev/random bs=1k count=2048 of=testshare/test_2M.bin
@@ -53,16 +17,16 @@ test:
 	@echo foobar > testshare/foo
 	@cd testshare && md5sum test_*bin > test_md5sums
 	@cp test_agent.sh testshare/agent.sh
-	SHAREDIR=$$PWD/testshare $(MAKE) run
+	$(MAKE) kafl ARGS="$(FUZZ_ARGS) --sharedir $(CURDIR)/testshare"
 	@cp testshare/test_md5sums $(KAFL_WORKDIR)/dump/test_md5sums
 	@cd $(KAFL_WORKDIR)/dump/ && md5sum -c test_md5sums || echo "hpush/hget fail!"
 	@test $$(grep -c foobar $(KAFL_WORKDIR)/dump/foo) -eq 3 || echo "hcat fail!"
 
 clean:
-	rm -f $(TARGET) $(TARGET).cpio.gz
+	rm -f vmcall
 	rm -rf testshare
 
 tags:
-	ctags -R src $(NYX_INCLUDE_PATH)/nyx_api.h
+	ctags -R src ../../nyx_api.h
 
-.PHONY: tags test clean
+.PHONY: tags test

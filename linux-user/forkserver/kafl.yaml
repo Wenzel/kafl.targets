@@ -1,0 +1,5 @@
+# agent.sh and forkserver.so
+sharedir: '@format {env[PWD]}'
+qemu_kernel: '@format {env[PWD]}/../linux_kafl_agent/arch/x86/boot/bzImage'
+qemu_initrd: '@format {env[PWD]}/forkserver.cpio.gz'
+qemu_memory: 512
