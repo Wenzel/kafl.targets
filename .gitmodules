@@ -6,3 +6,4 @@
 	path = linux-user/linux_kafl_agent
 	url = https://github.com/Wenzel/kafl.linux.git
 	branch = agent_tutorial_v7.4
+	shallow = true

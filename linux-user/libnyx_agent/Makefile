@@ -1,8 +1,6 @@
 all: debug
 
-include ../Makefile.inc
-
-CFLAGS += -Wall -Werror -I$(NYX_INCLUDE_PATH)
+CFLAGS += -Wall -Werror -I../..
 
 TARGET=libnyx_agent
 
@@ -26,6 +24,6 @@ clean:
 	rm -f $(TARGET).so $(TARGET).a src/nyx_agent.o
 
 tags:
-	ctags -R src $(NYX_INCLUDE_PATH)/nyx_api.h
+	ctags -R src ../../nyx_api.h
 
 .PHONY: tags test clean

@@ -14,12 +14,13 @@ $(info Docker not available: building and fuzzing on the host)
 endif
 endif
 
-ifeq ($(DOCKER),1)
 # the repository at its host path: the paths in the build outputs and in
 # kafl.yaml stay valid on both sides. The host's name: a random one would end
 # up in the kernel and relink it on every build.
 DOCKER_RUN = docker run --rm -h $$(hostname) -u $$(id -u):$$(id -g) -e HOME=/tmp -e PWD=$(CURDIR) \
 	-v $(TARGETS_DIR):$(TARGETS_DIR) -w $(CURDIR)
+
+ifeq ($(DOCKER),1)
 # /dev/kvm for the VM, PERFMON for Intel PT through perf on a stock KVM host.
 # On a terminal, -it: Ctrl-C reaches kafl through the container's tty. Tested on
 # stdin, as stdout is the pipe of the command substitution.

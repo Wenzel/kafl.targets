@@ -1,32 +1,16 @@
-all: debug
-
+# Not a fuzzing target: exitcheck.py of the QEMU-Nyx tools runs it, on a stock
+# kernel (--kernel) with this initrd.
 include ../Makefile.inc
-include $(LIBNYX_AGENT_ROOT)/Makefile.inc
 
-TARGET=exit_test
+all: exit_test.cpio.gz
 
-CFLAGS += -Wall -I$(NYX_INCLUDE_PATH) -I$(LIBNYX_AGENT_INCLUDE)
-LIBS += $(LIBNYX_AGENT_STATIC)
+exit_test: src/exit_test.c $(LIBNYX_AGENT)
+	$(AGENT_CC)
 
-release: static
-
-static: CFLAGS += -static -O2
-static: $(TARGET)
-
-debug: CFLAGS += -g -O0 -DDEBUG
-debug: $(TARGET)
-
-../vmcall/vmcall:
-	$(MAKE) -C $$(dirname $@)
-
-$(TARGET): LIBNYX_AGENT_BUILD
-$(TARGET): src/$(TARGET).c
-	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $< $(LIBS)
-
-$(TARGET).cpio.gz: $(TARGET) ../vmcall/vmcall
-	../scripts/gen_initrd.sh $@ $^
+exit_test.cpio.gz: exit_test $(VMCALL)
+	$(GEN_INITRD) $@ $^
 
 clean:
-	rm -f $(TARGET) $(TARGET).cpio.gz
+	rm -f exit_test exit_test.cpio.gz
 
-.PHONY: clean
+.PHONY: all clean

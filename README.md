@@ -8,18 +8,18 @@ Each target builds inside a Docker image holding its toolchain, with the
 outputs written back to this checkout:
 
 ```shell
-make docker-linux-user   # linux-user/ agents and their initrd images
+make docker-linux-user   # linux-user/ kernel, initrd and agents
 make docker-windows      # windows_x86_64/ binaries (mingw)
 make docker-uefi         # uefi_ovmf_64/ firmware and harness (clones edk2)
 make docker-zephyr       # zephyr_x86_32/ agent, APP=test|json|fs (large image)
-make docker-dvkm         # linux-user/dvkm/ kernel, initrd and module
+make docker-dvkm         # linux-user/dvkm/ only
 ```
 
 `make <target>` without the `docker-` prefix runs the same build natively;
 the `Dockerfile` lists the packages it needs. Fuzzing runs on the host with
 the kAFL stack, as described in each target's README.
 
-The Zephyr and DVKM targets also run kAFL in Docker, from
+The Zephyr and [linux-user](linux-user) targets also run kAFL in Docker, from
 `ghcr.io/wenzel/kafl`, so the host needs Docker and `/dev/kvm` only. From
 their directory:
 
