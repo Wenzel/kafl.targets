@@ -12,12 +12,12 @@ MINGW_CC := x86_64-w64-mingw32-gcc -Wall
 MINGW_DDK ?= /usr/x86_64-w64-mingw32/include/ddk
 HEVD_DIR := $(CUR_DIR)/HackSysExtremeVulnerableDriver
 
-.PHONY: all clean ansible init provision_userspace provision_driver
+.PHONY: all clean ansible init
 
 ifeq ($(DOCKER),1)
 all: $(HEVD_DIR)/README.md
 	$(MAKE) -C .. image
-	$(DOCKER_RUN) kafl-targets make DOCKER=0
+	$(DOCKER_RUN) kafl-targets make $(MAKEOVERRIDES) DOCKER=0
 else
 all: bin/userspace/selffuzz_test.exe bin/driver/vuln_test.exe bin/driver/HEVD.sys
 endif
@@ -33,15 +33,12 @@ bin/driver/vuln_test.exe: src/driver/vuln_test.c ../nyx_api.h
 	mkdir -p $(@D)
 	$(MINGW_CC) $< -I ../ -o $@ -lntdll -lpsapi
 
-# clang, as HEVD catches bad user pointers with __try/__except, which GCC does
-# not compile. Without -fasync-exceptions and -fno-builtin, clang only catches
-# what a call raises, and not memcpy: a bad pointer would be a bug check.
-# -w: the warnings are upstream's. Not optimized: the copy into a buffer that
-# is never read, which is the stack overflow, would be removed.
-# Test signing mode, which the template enables, still refuses an unsigned
-# driver (error 577), but takes any self-signed certificate, without installing
-# it in the guest: a new one on each build, its key deleted right after.
-bin/driver/HEVD.sys: src/driver/hevd_compat.h | $(HEVD_DIR)/README.md
+# clang: GCC does not compile HEVD's __try/__except. -fasync-exceptions and
+# -fno-builtin: without them a bad user pointer is a bug check, not an error.
+# Not optimized: the stack overflow, a copy into an unread buffer, would go.
+# Signed: test signing mode still refuses an unsigned driver (error 577), but
+# takes a self-signed certificate that the guest does not know.
+bin/driver/HEVD.sys: src/driver/hevd_compat.h $(wildcard $(HEVD_DIR)/Driver/HEVD/Windows/*.[ch]) | $(HEVD_DIR)/README.md
 	mkdir -p $(@D)
 	tmp=$$(mktemp -d) && trap 'rm -rf "$$tmp"' EXIT && \
 	clang --target=x86_64-w64-windows-gnu -fms-extensions -fasync-exceptions -fno-builtin -w \
@@ -70,14 +67,9 @@ init:
 	vagrant halt
 	vagrant snapshot save 'ready_provision'
 
-provision_userspace: all ansible
+# provision_userspace, provision_driver
+provision_%: all ansible
 	vagrant snapshot restore 'ready_provision'
 	vagrant up --no-provision
-	TARGET_HARNESS='userspace' vagrant provision
-	vagrant halt
-
-provision_driver: all ansible
-	vagrant snapshot restore 'ready_provision'
-	vagrant up --no-provision
-	TARGET_HARNESS='driver' vagrant provision
+	TARGET_HARNESS='$*' vagrant provision
 	vagrant halt
