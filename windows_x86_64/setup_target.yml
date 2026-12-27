@@ -24,17 +24,23 @@
     - name: Setup driver harness target
       block:
         # win_service cannot create kernel level services
-        - name: Set service to start vuln_driver.sys at boot
-          win_command: "sc create vuln_driver binPath= {{ dest_path + '/bin/driver/kAFLvulnerabledriver.sys' | ansible.windows.quote }} type= kernel start= auto"
+        - name: Set service to start HEVD.sys at boot
+          win_command: "sc create HEVD binPath= {{ dest_path + '/bin/driver/HEVD.sys' | ansible.windows.quote }} type= kernel start= auto"
           register: result
           failed_when:
             - result.rc != 0
             - result.rc != 1073 # service already exists
+
+        # catches the pool overflows and use-after-frees that corrupt silently
+        - name: Enable Driver Verifier on HEVD.sys, from the next boot
+          win_command: verifier /standard /driver HEVD.sys
+          register: result
+          failed_when: result.rc not in [0, 2] # 2: changed, reboot needed
 
         - name: Set service to start vuln_test to trigger the driver
           win_service:
             name: vuln_driver_trigger
             path: "{{ dest_path }}\\bin\\driver\\vuln_test.exe"
             start_mode: auto
-            dependencies: ["vuln_driver"]
+            dependencies: ["HEVD"]
       when: target_harness == 'driver'

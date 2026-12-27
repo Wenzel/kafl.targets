@@ -1,6 +1,6 @@
-# The two harnesses and the vulnerable driver, built with mingw-w64 into bin/,
-# in Docker. DOCKER=0, or no Docker, builds on the host: the packages are in
-# ../Dockerfile. The provision_* targets install them in the guest.
+# The two harnesses, built with mingw-w64, and HEVD, built with clang, into
+# bin/, in Docker. DOCKER=0, or no Docker, builds on the host: the packages are
+# in ../Dockerfile. The provision_* targets install them in the guest.
 SHELL := /bin/bash
 
 include ../docker.mk
@@ -10,16 +10,20 @@ ROOT_DIR := $(CUR_DIR)/../
 
 MINGW_CC := x86_64-w64-mingw32-gcc -Wall
 MINGW_DDK ?= /usr/x86_64-w64-mingw32/include/ddk
+HEVD_DIR := $(CUR_DIR)/HackSysExtremeVulnerableDriver
 
 .PHONY: all clean ansible init provision_userspace provision_driver
 
 ifeq ($(DOCKER),1)
-all:
+all: $(HEVD_DIR)/README.md
 	$(MAKE) -C .. image
 	$(DOCKER_RUN) kafl-targets make DOCKER=0
 else
-all: bin/userspace/selffuzz_test.exe bin/driver/vuln_test.exe bin/driver/kAFLvulnerabledriver.sys
+all: bin/userspace/selffuzz_test.exe bin/driver/vuln_test.exe bin/driver/HEVD.sys
 endif
+
+$(HEVD_DIR)/README.md:
+	git -C $(ROOT_DIR) submodule update --init --depth 1 $(HEVD_DIR)
 
 bin/userspace/selffuzz_test.exe: src/userspace/selffuzz_test.c ../nyx_api.h
 	mkdir -p $(@D)
@@ -29,13 +33,16 @@ bin/driver/vuln_test.exe: src/driver/vuln_test.c ../nyx_api.h
 	mkdir -p $(@D)
 	$(MINGW_CC) $< -I ../ -o $@ -lntdll -lpsapi
 
+# clang, as HEVD catches bad user pointers with __try/__except, which GCC does
+# not compile. -w: the warnings are upstream's.
 # Test signing mode, which the template enables, still refuses an unsigned
 # driver (error 577), but takes any self-signed certificate, without installing
 # it in the guest: a new one on each build, its key deleted right after.
-bin/driver/kAFLvulnerabledriver.sys: src/kafl_vulnerable_driver/driver.c
+bin/driver/HEVD.sys: src/driver/hevd_compat.h | $(HEVD_DIR)/README.md
 	mkdir -p $(@D)
 	tmp=$$(mktemp -d) && trap 'rm -rf "$$tmp"' EXIT && \
-	$(MINGW_CC) $< -I $(MINGW_DDK) -o $$tmp/driver.sys -shared -nostdlib \
+	clang --target=x86_64-w64-windows-gnu -fms-extensions -w -O1 -include $< -I $(MINGW_DDK) \
+		$(HEVD_DIR)/Driver/HEVD/Windows/*.c -o $$tmp/driver.sys -fuse-ld=lld -shared -nostdlib \
 		-Wl,--subsystem,native,--entry,DriverEntry -lntoskrnl && \
 	openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=kAFL test signing" \
 		-addext extendedKeyUsage=codeSigning -keyout $$tmp/key.pem -out $$tmp/cert.pem && \
