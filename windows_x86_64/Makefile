@@ -34,15 +34,18 @@ bin/driver/vuln_test.exe: src/driver/vuln_test.c ../nyx_api.h
 	$(MINGW_CC) $< -I ../ -o $@ -lntdll -lpsapi
 
 # clang, as HEVD catches bad user pointers with __try/__except, which GCC does
-# not compile. -w: the warnings are upstream's. Not optimized: the copy into a
-# buffer that is never read, which is the stack overflow, would be removed.
+# not compile. Without -fasync-exceptions and -fno-builtin, clang only catches
+# what a call raises, and not memcpy: a bad pointer would be a bug check.
+# -w: the warnings are upstream's. Not optimized: the copy into a buffer that
+# is never read, which is the stack overflow, would be removed.
 # Test signing mode, which the template enables, still refuses an unsigned
 # driver (error 577), but takes any self-signed certificate, without installing
 # it in the guest: a new one on each build, its key deleted right after.
 bin/driver/HEVD.sys: src/driver/hevd_compat.h | $(HEVD_DIR)/README.md
 	mkdir -p $(@D)
 	tmp=$$(mktemp -d) && trap 'rm -rf "$$tmp"' EXIT && \
-	clang --target=x86_64-w64-windows-gnu -fms-extensions -w -include $< -I $(MINGW_DDK) \
+	clang --target=x86_64-w64-windows-gnu -fms-extensions -fasync-exceptions -fno-builtin -w \
+		-include $< -I $(MINGW_DDK) \
 		$(HEVD_DIR)/Driver/HEVD/Windows/*.c -o $$tmp/driver.sys -fuse-ld=lld -shared -nostdlib \
 		-Wl,--subsystem,native,--entry,DriverEntry -lntoskrnl && \
 	openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=kAFL test signing" \
