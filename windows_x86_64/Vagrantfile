@@ -1,4 +1,4 @@
-# set target to compile and setup in the guest
+# set target to setup in the guest
 # choices: ['userspace', 'driver']
 # default: userspace
 TARGET = ENV['TARGET_HARNESS'] || 'userspace'

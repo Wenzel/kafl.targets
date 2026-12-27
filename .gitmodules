@@ -7,3 +7,6 @@
 	url = https://github.com/Wenzel/kafl.linux.git
 	branch = agent_tutorial_v7.4
 	shallow = true
+[submodule "windows_x86_64/HackSysExtremeVulnerableDriver"]
+	path = windows_x86_64/HackSysExtremeVulnerableDriver
+	url = https://github.com/hacksysteam/HackSysExtremeVulnerableDriver.git

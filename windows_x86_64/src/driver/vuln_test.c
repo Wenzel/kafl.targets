@@ -32,9 +32,17 @@ along with QEMU-PT.  If not, see <http://www.gnu.org/licenses/>.
 
 #define PAYLOAD_MAX_SIZE (128*1024)
 
-#define DEVICE_NAME         L"\\Device\\testKafl"
-#define IOCTL_KAFL_INPUT    (ULONG) CTL_CODE(FILE_DEVICE_UNKNOWN, 0x800, METHOD_NEITHER, FILE_ANY_ACCESS)
-#define VULN_DRIVER_NAME "kAFLvulnerabledriver.sys"
+/* HEVD_IOCTL_* in HackSysExtremeVulnerableDriver.h, by function number. Left
+ * out, as they filled the corpus within seconds: the arbitrary write (0x802),
+ * write NULL (0x811), arbitrary increment (0x81C) and read/write helper (0x818
+ * to 0x81B), a bug check on almost any input, and the kernel file access
+ * (0x80E), a timeout. */
+static const UCHAR hevd_ioctls[] = {
+    0x00, 0x01, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B,
+    0x0C, 0x0D, 0x0F, 0x10, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17,
+};
+#define HEVD_IOCTL(n)       (ULONG) CTL_CODE(FILE_DEVICE_UNKNOWN, 0x800 + (n), METHOD_NEITHER, FILE_ANY_ACCESS)
+#define VULN_DRIVER_NAME "HEVD.sys"
 
 
 PCSTR ntoskrnl = "C:\\Windows\\System32\\ntoskrnl.exe";
@@ -201,6 +209,21 @@ void set_ip_range() {
         exit(1);
 }
 
+/* The input is a sequence of ioctls, as some bugs need several (allocate,
+ * free, use): [ioctl: 1 byte][size: 2 bytes][buffer of that size]... */
+void fuzz(HANDLE hevd, uint8_t* data, size_t size) {
+    while (size >= 3) {
+        DWORD ret;
+        size_t len = data[1] | data[2] << 8;
+        if (len > size - 3)
+            len = size - 3;
+        DeviceIoControl(hevd, HEVD_IOCTL(hevd_ioctls[data[0] % sizeof(hevd_ioctls)]),
+            data + 3, (DWORD)len, data + 3, (DWORD)len, &ret, NULL);
+        data += 3 + len;
+        size -= 3 + len;
+    }
+}
+
 void init_panic_handlers() {
     UINT64 panic_kebugcheck = 0x0;
     UINT64 panic_kebugcheck2 = 0x0;
@@ -220,12 +243,12 @@ int main(int argc, char** argv)
 
     /* open vulnerable driver */
     HANDLE kafl_vuln_handle = NULL;
-    kafl_vuln_handle = CreateFile((LPCSTR)"\\\\.\\testKafl",
+    kafl_vuln_handle = CreateFile((LPCSTR)"\\\\.\\HackSysExtremeVulnerableDriver",
         GENERIC_READ | GENERIC_WRITE,
         FILE_SHARE_READ | FILE_SHARE_WRITE,
         NULL,
         OPEN_EXISTING,
-        FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OVERLAPPED,
+        FILE_ATTRIBUTE_NORMAL,
         NULL
     );
 
@@ -254,15 +277,7 @@ int main(int argc, char** argv)
     kAFL_hypercall(HYPERCALL_KAFL_ACQUIRE, 0); 
 
     /* kernel fuzzing */
-    DeviceIoControl(kafl_vuln_handle,
-        IOCTL_KAFL_INPUT,
-        (LPVOID)(payload_buffer->data),
-        (DWORD)payload_buffer->size,
-        NULL,
-        0,
-        NULL,
-        NULL
-    );
+    fuzz(kafl_vuln_handle, payload_buffer->data, payload_buffer->size);
 
     /* inform fuzzer about finished fuzzing iteration */
     // Will reset back to start of snapshot here

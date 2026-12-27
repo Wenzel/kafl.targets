@@ -1,11 +1,7 @@
 - name: Setup target
   hosts: all
   vars:
-    vcvars_path: "{{ ansible_env['ProgramFiles'] }}\\Microsoft Visual Studio\\2022\\Community\\VC\\Auxiliary\\Build\\vcvars64.bat"
     dest_path: "{{ ansible_env.USERPROFILE }}\\Desktop"
-    wdk_include_km_path: "C:\\Program Files (x86)\\Windows Kits\\10\\include\\10.0.17763.0\\km"
-    wdk_lib_path: "C:\\Program Files (x86)\\Windows Kits\\10\\Lib\\10.0.17763.0\\km\\x64"
-    ntoskrnllib_path: "C:\\Program Files (x86)\\Windows Kits\\10\\Lib\\10.0.17763.0\\km\\x64\\ntoskrnl.lib"
   tasks:
     - name: Set default value for target_harness
       set_fact:
@@ -27,28 +23,24 @@
 
     - name: Setup driver harness target
       block:
-        - name: Upload vuln driver sources
-          win_copy:
-            src: src
-            dest: "{{ dest_path }}"
-
-        - name: Compile driver with MSBuild
-          win_command: "{{ vcvars_path | ansible.windows.quote }} && msbuild"
-          args:
-            chdir: "{{ dest_path }}\\src\\kafl_vulnerable_driver"
-
         # win_service cannot create kernel level services
-        - name: Set service to start vuln_driver.sys at boot
-          win_command: "sc create vuln_driver binPath= {{ dest_path + '/src/kafl_vulnerable_driver/x64/Debug/kAFL vulnerable driver/kAFLvulnerabledriver.sys' | ansible.windows.quote }} type= kernel start= auto"
+        - name: Set service to start HEVD.sys at boot
+          win_command: "sc create HEVD binPath= {{ dest_path + '/bin/driver/HEVD.sys' | ansible.windows.quote }} type= kernel start= auto"
           register: result
           failed_when:
             - result.rc != 0
             - result.rc != 1073 # service already exists
+
+        # catches the pool overflows and use-after-frees that corrupt silently
+        - name: Enable Driver Verifier on HEVD.sys, from the next boot
+          win_command: verifier /standard /driver HEVD.sys
+          register: result
+          failed_when: result.rc not in [0, 2] # 2: changed, reboot needed
 
         - name: Set service to start vuln_test to trigger the driver
           win_service:
             name: vuln_driver_trigger
             path: "{{ dest_path }}\\bin\\driver\\vuln_test.exe"
             start_mode: auto
-            dependencies: ["vuln_driver"]
+            dependencies: ["HEVD"]
       when: target_harness == 'driver'

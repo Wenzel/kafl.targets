@@ -17,7 +17,7 @@ linux-user:
 	$(MAKE) -C linux-user/dvkm DOCKER=0
 
 windows:
-	$(MAKE) -C windows_x86_64 compile
+	$(MAKE) -C windows_x86_64 DOCKER=0
 
 uefi:
 	cd uefi_ovmf_64 && ./run.sh edk2 && ./run.sh dxe_null && ./run.sh app
@@ -39,6 +39,9 @@ docker-zephyr:
 
 docker-dvkm:
 	$(MAKE) -C linux-user/dvkm DOCKER=1
+
+docker-windows:
+	$(MAKE) -C windows_x86_64 DOCKER=1
 
 docker-%: image
 	$(DOCKER_RUN) $(IMAGE) make $*
