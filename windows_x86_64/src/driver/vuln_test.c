@@ -32,8 +32,15 @@ along with QEMU-PT.  If not, see <http://www.gnu.org/licenses/>.
 
 #define PAYLOAD_MAX_SIZE (128*1024)
 
-/* HEVD_IOCTL_* in HackSysExtremeVulnerableDriver.h: functions 0x800 to 0x81C */
-#define HEVD_IOCTLS         29
+/* HEVD_IOCTL_* in HackSysExtremeVulnerableDriver.h, by function number. Left
+ * out, as they filled the corpus within seconds: the arbitrary write (0x802),
+ * write NULL (0x811), arbitrary increment (0x81C) and read/write helper (0x818
+ * to 0x81B), a bug check on almost any input, and the kernel file access
+ * (0x80E), a timeout. */
+static const UCHAR hevd_ioctls[] = {
+    0x00, 0x01, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B,
+    0x0C, 0x0D, 0x0F, 0x10, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17,
+};
 #define HEVD_IOCTL(n)       (ULONG) CTL_CODE(FILE_DEVICE_UNKNOWN, 0x800 + (n), METHOD_NEITHER, FILE_ANY_ACCESS)
 #define VULN_DRIVER_NAME "HEVD.sys"
 
@@ -210,7 +217,7 @@ void fuzz(HANDLE hevd, uint8_t* data, size_t size) {
         size_t len = data[1] | data[2] << 8;
         if (len > size - 3)
             len = size - 3;
-        DeviceIoControl(hevd, HEVD_IOCTL(data[0] % HEVD_IOCTLS),
+        DeviceIoControl(hevd, HEVD_IOCTL(hevd_ioctls[data[0] % sizeof(hevd_ioctls)]),
             data + 3, (DWORD)len, data + 3, (DWORD)len, &ret, NULL);
         data += 3 + len;
         size -= 3 + len;

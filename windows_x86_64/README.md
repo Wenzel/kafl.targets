@@ -11,6 +11,6 @@ enables.
 The driver target is [HEVD](https://github.com/hacksysteam/HackSysExtremeVulnerableDriver),
 the HackSys Extreme Vulnerable Driver, unmodified, as a submodule. The harness
 reads its input as a sequence of ioctls, `[ioctl: 1 byte][size: 2 bytes][buffer]`,
-the first byte picking one of HEVD's 29. `make provision_driver` enables Driver
+the first byte picking one of 21 of HEVD's 29. `make provision_driver` enables Driver
 Verifier on it, to catch the pool overflows and use-after-frees that would
 corrupt the kernel silently.
