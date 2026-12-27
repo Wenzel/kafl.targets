@@ -3,6 +3,8 @@
 # workaround issue https://github.com/hashicorp/vagrant/issues/13193
 
 ip_address=$(vagrant winrm-config | grep 'HostName' | head -1 | awk '{print $2}')
+# without it, ansible matches no host and succeeds
+[ -n "$ip_address" ] || { echo "No WinRM address for the guest" >&2; exit 1; }
 
 # WinRM lib doesn't honor no_proxy
 unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy

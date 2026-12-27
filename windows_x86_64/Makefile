@@ -59,16 +59,21 @@ $(ROOT_DIR)/venv/bin/ansible-playbook:
 
 ansible: $(ROOT_DIR)/venv/bin/ansible-playbook
 
+# The snapshot is of the halted VM: restored running, the guest keeps a DHCP
+# lease that the host has forgotten an hour later, and Vagrant finds no address.
 init:
 	vagrant up --no-provision
+	vagrant halt
 	vagrant snapshot save 'ready_provision'
 
 provision_userspace: all ansible
 	vagrant snapshot restore 'ready_provision'
+	vagrant up --no-provision
 	TARGET_HARNESS='userspace' vagrant provision
 	vagrant halt
 
 provision_driver: all ansible
 	vagrant snapshot restore 'ready_provision'
+	vagrant up --no-provision
 	TARGET_HARNESS='driver' vagrant provision
 	vagrant halt
