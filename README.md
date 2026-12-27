@@ -9,7 +9,7 @@ outputs written back to this checkout:
 
 ```shell
 make docker-linux-user   # linux-user/ kernel, initrd and agents
-make docker-windows      # windows_x86_64/ binaries (mingw)
+make docker-windows      # windows_x86_64/ harnesses and signed driver (mingw)
 make docker-uefi         # uefi_ovmf_64/ firmware and harness (clones edk2)
 make docker-zephyr       # zephyr_x86_32/ agent, APP=test|json|fs (large image)
 make docker-dvkm         # linux-user/dvkm/ only

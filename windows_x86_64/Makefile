@@ -1,7 +1,50 @@
+# The two harnesses and the vulnerable driver, built with mingw-w64 into bin/,
+# in Docker. DOCKER=0, or no Docker, builds on the host: the packages are in
+# ../Dockerfile. The provision_* targets install them in the guest.
 SHELL := /bin/bash
+
+include ../docker.mk
 
 CUR_DIR := $(shell dirname $(realpath $(firstword $(MAKEFILE_LIST))))
 ROOT_DIR := $(CUR_DIR)/../
+
+MINGW_CC := x86_64-w64-mingw32-gcc -Wall
+MINGW_DDK ?= /usr/x86_64-w64-mingw32/include/ddk
+
+.PHONY: all clean ansible init provision_userspace provision_driver
+
+ifeq ($(DOCKER),1)
+all:
+	$(MAKE) -C .. image
+	$(DOCKER_RUN) kafl-targets make DOCKER=0
+else
+all: bin/userspace/selffuzz_test.exe bin/driver/vuln_test.exe bin/driver/kAFLvulnerabledriver.sys
+endif
+
+bin/userspace/selffuzz_test.exe: src/userspace/selffuzz_test.c ../nyx_api.h
+	mkdir -p $(@D)
+	$(MINGW_CC) $< -I ../ -o $@ -mwindows
+
+bin/driver/vuln_test.exe: src/driver/vuln_test.c ../nyx_api.h
+	mkdir -p $(@D)
+	$(MINGW_CC) $< -I ../ -o $@ -lntdll -lpsapi
+
+# x64 Windows loads only signed drivers. In test signing mode, which the
+# template enables, a self-signed certificate will do: a new one on each build,
+# its key deleted right after.
+bin/driver/kAFLvulnerabledriver.sys: src/kafl_vulnerable_driver/driver.c
+	mkdir -p $(@D)
+	tmp=$$(mktemp -d) && trap 'rm -rf "$$tmp"' EXIT && \
+	$(MINGW_CC) $< -I $(MINGW_DDK) -o $$tmp/driver.sys -shared -nostdlib \
+		-Wl,--subsystem,native,--entry,DriverEntry -lntoskrnl && \
+	openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=kAFL test signing" \
+		-addext extendedKeyUsage=codeSigning -keyout $$tmp/key.pem -out $$tmp/cert.pem && \
+	osslsigncode sign -h sha256 -certs $$tmp/cert.pem -key $$tmp/key.pem \
+		-in $$tmp/driver.sys -out $$tmp/signed.sys && \
+	mv $$tmp/signed.sys $@
+
+clean:
+	rm -rf bin
 
 $(ROOT_DIR)/venv/bin/ansible-playbook:
 	python3 -m venv $(ROOT_DIR)/venv
@@ -13,17 +56,12 @@ init:
 	vagrant up --no-provision
 	vagrant snapshot save 'ready_provision'
 
-compile:
-	mkdir -p bin/{userspace,driver}
-	x86_64-w64-mingw32-gcc src/userspace/selffuzz_test.c -I ../ -o bin/userspace/selffuzz_test.exe -Wall -mwindows 
-	x86_64-w64-mingw32-gcc src/driver/vuln_test.c -I ../ -o bin/driver/vuln_test.exe -Wall -lntdll -lpsapi
-
-provision_userspace: compile ansible
+provision_userspace: all ansible
 	vagrant snapshot restore 'ready_provision'
 	TARGET_HARNESS='userspace' vagrant provision
 	vagrant halt
 
-provision_driver: compile ansible
+provision_driver: all ansible
 	vagrant snapshot restore 'ready_provision'
 	TARGET_HARNESS='driver' vagrant provision
 	vagrant halt

@@ -9,7 +9,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential gcc-multilib g++-multilib git ca-certificates \
         busybox-static pax-utils python3-pyelftools cpio e2fsprogs bison file \
         flex bc libelf-dev libssl-dev kmod rsync \
-        mingw-w64 \
+        mingw-w64 openssl osslsigncode \
         nasm iasl uuid-dev python3 python-is-python3 \
     && rm -rf /var/lib/apt/lists/*
 
