@@ -29,9 +29,9 @@ bin/driver/vuln_test.exe: src/driver/vuln_test.c ../nyx_api.h
 	mkdir -p $(@D)
 	$(MINGW_CC) $< -I ../ -o $@ -lntdll -lpsapi
 
-# x64 Windows loads only signed drivers. In test signing mode, which the
-# template enables, a self-signed certificate will do: a new one on each build,
-# its key deleted right after.
+# Test signing mode, which the template enables, still refuses an unsigned
+# driver (error 577), but takes any self-signed certificate, without installing
+# it in the guest: a new one on each build, its key deleted right after.
 bin/driver/kAFLvulnerabledriver.sys: src/kafl_vulnerable_driver/driver.c
 	mkdir -p $(@D)
 	tmp=$$(mktemp -d) && trap 'rm -rf "$$tmp"' EXIT && \
