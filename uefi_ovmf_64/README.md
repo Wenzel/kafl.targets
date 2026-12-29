@@ -117,7 +117,7 @@ A step selects the SMM protections:
 | 2 | ✓ | | |
 | 3 | | ✓ | |
 | 4 | ✓ | ✓ | |
-| 5 | | | ✓ |
+| 5 | ✓ | | ✓ |
 
 ```
 $ ./run.sh edk2
@@ -135,15 +135,15 @@ Seeds caught by `dvsh_replay`, all other seeds survive every step:
 |---|:-:|:-:|:-:|:-:|:-:|
 | smm-callout, corrupted-function-pointer, double-free | ✓ | ✓ | ✓ | ✓ | ✓ |
 | the 12 `*-oob-*-huge` seeds (non-canonical address) | ✓ | ✓ | ✓ | ✓ | ✓ |
-| raw-read-mem, raw-write-mem | | ✓ | | ✓ | |
+| raw-read-mem, raw-write-mem | | ✓ | | ✓ | ✓ |
 | heap-oob-read/write-overflow-1byte | | | ✓ | ✓ | ✓ |
 | heap-oob-read/write-underflow-1byte | | | | | ✓ |
 | the 4 `stack-oob-*-1byte` and 4 `global-oob-*-1byte` seeds | | | | | ✓ |
 | use-after-free | | | | | ✓ |
 | signed-int-overflow, int-underflow, shift-oob, array-index-oob, divide-by-zero, stack-canary-smash, unreachable, vla-bound | | | | | ✓ |
-| **Caught** | **15** | **17** | **17** | **19** | **36** |
+| **Caught** | **15** | **17** | **17** | **19** | **38** |
 
-null-deref survives steps 2 and 4: since edk2 `aeb9d83e03`, OVMF leaves page 0
+null-deref survives steps 2, 4 and 5: since edk2 `aeb9d83e03`, OVMF leaves page 0
 out of the memory map, and restricted memory access only unmaps what is in it.
 
 ### Step 5: AddressSanitizer in SMM
@@ -169,6 +169,11 @@ The last two are the submodules of FuzzUEr `a1215c50c`.
 - The compiler instruments the SMM core and every SMM driver, DvshSmi with stack
   redzones too. The SMM page and pool allocators poison what they free. The shadow is
   32 MB of normal RAM at `0x5000000`.
+- `PcdCpuSmmRestrictedMemoryAccess` is on as well: ASan does not check whether an
+  access leaves SMRAM, the page tables do. raw-read-mem and raw-write-mem are thus a
+  page fault (`crash`), not a `kasan`. `edk2_kafl_asan.patch` moves the state AsanLib
+  shares between modules from the HOB list, which this protection unmaps from SMM, to
+  a reserved page in front of the shadow.
 - `edk2_kafl_asan.patch` makes a report a `HYPERCALL_KAFL_KASAN`: kAFL shows it as
   `kasan`, other faults stay `crash`. Reports before the harness starts are only
   printed on the serial port. The patch also turns off two defaults of recent clang
@@ -176,9 +181,10 @@ The last two are the submodules of FuzzUEr `a1215c50c`.
 - kAFL discards the serial output of the fuzzing loop, so the class of a report
   (`bug_descr=...`) is not in `serial_*.log`.
 - Instrumented code overflows the Intel PT buffer more often. QEMU-Nyx can then fail to
-  decode the trace and report a crash as `regular`: 8 and 9 of the 36 caught seeds in
-  two replays with tracing. `dvsh_replay` therefore runs without tracing. `dvsh_fuzz`
-  needs it, so it can miss a crash and find it again on a later execution.
+  decode the trace and report a crash as `regular`: 8 and 9 of 36 caught seeds in two
+  replays with tracing, measured before the page-table protection was added.
+  `dvsh_replay` therefore runs without tracing. `dvsh_fuzz` needs it, so it can
+  miss a crash and find it again on a later execution.
 
 ## References
 

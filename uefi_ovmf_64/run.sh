@@ -41,7 +41,7 @@ Targets:
 
 Damn Vulnerable SMI Handler (DVSH), <step> selects the SMM protections:
   1 none, 2 PcdCpuSmmRestrictedMemoryAccess, 3 SMM heap guard, 4 both,
-  5 AddressSanitizer + UBSan in SMM (clang)
+  5 AddressSanitizer + UBSan in SMM (clang) + PcdCpuSmmRestrictedMemoryAccess
 
   dvsh <step>          - build OVMF+SMM with DVSH and its harness into dvsh/step<step>/
   dvsh_replay <step>   - run one crafted seed per DVSH bug in kAFL, print the verdicts
@@ -83,7 +83,7 @@ function install_tree()
     git submodule update --init --depth 1 $(git config -f .gitmodules --get-regexp path | awk '{print $2}' | grep -v SubhookLib)
     if [ "$2" = "$EDK2_ASAN_ROOT" ]; then
       port_asan
-      git apply $SCRIPT_ROOT/edk2_kafl_asan.patch
+      git apply --ignore-whitespace $SCRIPT_ROOT/edk2_kafl_asan.patch
     fi
     # CpuDeadLoop()/CpuBreakpoint() issue kAFL hypercalls (edk2_kafl.patch)
     ln -s ../../../../nyx_api.h MdePkg/Include/nyx_api.h
@@ -177,6 +177,7 @@ function build_dvsh()
     3) hg=TRUE ;;
     4) pt=TRUE; hg=TRUE ;;
     5)
+      pt=TRUE
       EDK2_ROOT=$EDK2_ASAN_ROOT
       BUILD_OPTS=${BUILD_OPTS/-t $TOOL/-t CLANGSAN}
       TOOL=CLANGSAN

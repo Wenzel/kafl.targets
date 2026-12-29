@@ -35,3 +35,28 @@
    __asm__ __volatile__ ("cpuid\n\t"
                          : "=a"(_a), "=b"(_b), "=c"(_c), "=d"(_d)
                          : "a"(value), "D"(0));
+@@ -2822,7 +2829,8 @@
+   } 
+ 
+   AsanInfoPtr = GET_GUID_HOB_DATA (GuidHob);
+-  mAsanInfo   = AsanInfoPtr;
++  // kAFL: the page PlatformPei reserves in front of the shadow, zeroed
++  mAsanInfo   = (ASAN_INFO *)(UINTN)(AsanInfoPtr->AsanShadowMemoryStart - EFI_PAGE_SIZE);
+   asan_inited = (AsanInfoPtr->AsanInited == 0)? FALSE: TRUE;;
+   asan_is_deactivated = (AsanInfoPtr->AsanActivated == 0)? TRUE: FALSE;
+   mAsanShadowMemoryStart = AsanInfoPtr->AsanShadowMemoryStart;
+--- a/OvmfPkg/PlatformPei/MemDetect.c
++++ b/OvmfPkg/PlatformPei/MemDetect.c
+@@ -454,6 +454,12 @@
+   ZeroMem ((VOID *)(UINTN)ShadowStart, (UINTN)ShadowSize);
+   BuildMemoryAllocationHob (ShadowStart, ShadowSize, EfiRuntimeServicesData);
+ 
++  // kAFL: a page for the state AsanLib shares between modules. SMM cannot read the
++  // HOB list under PcdCpuSmmRestrictedMemoryAccess. In front of the shadow, where
++  // poisoning a bogus size does not overwrite it.
++  ZeroMem ((VOID *)(UINTN)(ShadowStart - EFI_PAGE_SIZE), EFI_PAGE_SIZE);
++  BuildMemoryAllocationHob (ShadowStart - EFI_PAGE_SIZE, EFI_PAGE_SIZE, EfiRuntimeServicesData);
++
+   AsanInfo.AsanShadowMemoryStart = ShadowStart;
+   AsanInfo.AsanShadowMemorySize  = ShadowSize;
+   AsanInfo.AsanInited            = 1;
