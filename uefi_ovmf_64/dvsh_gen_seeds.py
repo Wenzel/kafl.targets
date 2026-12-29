@@ -24,8 +24,10 @@ HEADER = Path(__file__).parent / "DamnVulnerableSmmPkg/Include/Guid/DvshSmiCommu
 # grids and the UBSan "validated" commands (0x19-0x1E) need nothing: they
 # trigger on the command alone.
 ARGS = {
-    "RawReadMem": dict(Size=16),  # address 0, outside SMRAM
-    "RawWriteMem": dict(Size=16),
+    # Ordinary RAM outside SMRAM. Not page 0: OVMF leaves it out of the memory
+    # map, so restricted memory access does not unmap it.
+    "RawReadMem": dict(Address=0x1000, Size=16),
+    "RawWriteMem": dict(Address=0x1000, Size=16),
     "SmramWrite": dict(Size=1),  # Address filled in below
     "SignedIntOverflow": dict(Value=1),  # 1 + INT32_MAX
     "ShiftOutOfBounds": dict(Size=32),  # 1u << 32

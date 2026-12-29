@@ -21,6 +21,9 @@
 #include <Guid/PiSmmCommunicationRegionTable.h>
 #include <Protocol/SmmCommunication.h>
 #include <Guid/DvshSmiCommunication.h>
+#ifdef DVSH_ASAN
+#include <Library/Asan.h>
+#endif
 
 #include <nyx_api.h>
 
@@ -120,6 +123,10 @@ OnReadyToBoot (
     HostConfig.payload_buffer_size,
     HostConfig.worker_id
     );
+#ifdef DVSH_ASAN
+  // Sanitizer reports only end the execution from here on, boot-time ones are logged
+  AsanSetFuzzingActive (TRUE);
+#endif
   // No SUBMIT_CR3: SMM runs on its own page tables, the IP range alone selects SMRAM
   kAFL_hypercall (HYPERCALL_KAFL_GET_PAYLOAD, (UINTN)Payload);
 

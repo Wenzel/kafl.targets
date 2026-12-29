@@ -1,0 +1,37 @@
+--- a/MdeModulePkg/Include/Dsc/Asan.dsc.inc
++++ b/MdeModulePkg/Include/Dsc/Asan.dsc.inc
+@@ -111,9 +111,9 @@
+   # replace and a site listing a subset silently turns the rest off.
+   #
+ !if "$(ASAN_USE_AFTER_SCOPE)" == "TRUE"
+-  DEFINE ASAN_SAN_FLAGS = -fsanitize=address -fsanitize-address-use-after-scope -mllvm -asan-stack-dynamic-alloca=0 -mllvm -asan-instrumentation-with-call-threshold=0 -mllvm -asan-force-dynamic-shadow=true -fsanitize=undefined -fno-sanitize=alignment -Wno-frame-address
++  DEFINE ASAN_SAN_FLAGS = -fsanitize=address -fsanitize-address-use-after-scope -fno-sanitize-address-globals-dead-stripping -mllvm -asan-stack-dynamic-alloca=0 -mllvm -asan-instrumentation-with-call-threshold=0 -mllvm -asan-force-dynamic-shadow=true -fsanitize=undefined -fno-sanitize=alignment,function -Wno-frame-address
+ !else
+-  DEFINE ASAN_SAN_FLAGS = -fsanitize=address -fno-sanitize-address-use-after-scope -mllvm -asan-stack-dynamic-alloca=0 -mllvm -asan-instrumentation-with-call-threshold=0 -mllvm -asan-force-dynamic-shadow=true -fsanitize=undefined -fno-sanitize=alignment -Wno-frame-address
++  DEFINE ASAN_SAN_FLAGS = -fsanitize=address -fno-sanitize-address-use-after-scope -fno-sanitize-address-globals-dead-stripping -mllvm -asan-stack-dynamic-alloca=0 -mllvm -asan-instrumentation-with-call-threshold=0 -mllvm -asan-force-dynamic-shadow=true -fsanitize=undefined -fno-sanitize=alignment,function -Wno-frame-address
+ !endif
+ 
+ !if "$(ASAN_SCOPE)" != "off"
+--- a/MdeModulePkg/Library/AsanLib/Asan.c
++++ b/MdeModulePkg/Library/AsanLib/Asan.c
+@@ -31,6 +31,8 @@
+ #pragma clang attribute push (__attribute__((no_sanitize("address", "undefined"))), apply_to = function)
+ #endif
+ 
++#include <nyx_api.h>
++
+ static const UINT64 kDefaultShadowScale = 3;
+ #define SHADOW_SCALE kDefaultShadowScale
+ 
+@@ -760,6 +762,11 @@
+     return ;
+   }
+ 
++  // kAFL: end the execution as a crash
++  if (nyx_get_cpu_type () != nyx_cpu_none) {
++    kAFL_hypercall (HYPERCALL_KAFL_KASAN, 0);
++  }
++
+   __asm__ __volatile__ ("cpuid\n\t"
+                         : "=a"(_a), "=b"(_b), "=c"(_c), "=d"(_d)
+                         : "a"(value), "D"(0));

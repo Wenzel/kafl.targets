@@ -4,6 +4,8 @@
 #  Build with -D SMM_REQUIRE=TRUE (see `run.sh dvsh`). SMM protections:
 #    -D DVSH_PT_PROTECT=TRUE   SMM page-table protection (PcdCpuSmmRestrictedMemoryAccess)
 #    -D DVSH_HEAP_GUARD=TRUE   SMM page and pool guard (PcdHeapGuardPropertyMask BIT2|BIT3)
+#  With -t CLANGSAN on an edk2 that carries FuzzUEr's sanitizer, every SMM module
+#  gets ASan and UBSan.
 #
 #  SPDX-License-Identifier: BSD-2-Clause-Patent
 ##
@@ -27,8 +29,19 @@
   DamnVulnerableSmmPkg/DvshSmi/DvshSmi.inf {
     <BuildOptions>
       GCC:*_*_*_CC_FLAGS = $(DVSH_WARN_FLAGS)
+!if $(TOOL_CHAIN_TAG) == "CLANGSAN"
+      # Unlike the other SMM modules, keep the stack redzones (no -asan-stack=0)
+      *_CLANGSAN_X64_SAN_FLAGS == $(ASAN_SAN_FLAGS) $(DVSH_NO_UBSAN_HANDLERS)
+!endif
   }
-  DamnVulnerableSmmPkg/DvshHarness/DvshHarness.inf
+  DamnVulnerableSmmPkg/DvshHarness/DvshHarness.inf {
+!if $(TOOL_CHAIN_TAG) == "CLANGSAN"
+    <BuildOptions>
+      GCC:*_*_*_CC_FLAGS = -D DVSH_ASAN
+    <LibraryClasses>
+      NULL|MdeModulePkg/Library/AsanLib/AsanLib.inf
+!endif
+  }
 
 # The two protections are mutually exclusive on X64 (see PcdCpuSmmRestrictedMemoryAccess in UefiCpuPkg.dec).
 [PcdsFixedAtBuild.X64]

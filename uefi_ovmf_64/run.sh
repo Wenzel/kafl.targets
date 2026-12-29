@@ -9,7 +9,15 @@
 set -e
 
 EDK2_REPO="https://github.com/tianocore/edk2.git"
-EDK2_TAG="edk2-stable202611"
+# master, 2026-12-29 (edk2-stable202611 + 303 commits)
+EDK2_COMMIT="87a48a35de158fc44e2bd1496cd9444ca1bb1f33"
+
+# FuzzUEr's sanitizer: the submodules github.com/BreakingBoot/FuzzUEr pins at a1215c50c.
+# uefi_asan has the tool that ports the sanitizer to an edk2 tree, taking it from their edk2 fork.
+UEFI_ASAN_REPO="https://github.com/BreakingBoot/uefi_asan.git"
+UEFI_ASAN_COMMIT="15337ac0a414640746ee47bbd587d0130d5e0fef"
+ASAN_EDK2_REPO="https://github.com/cglosner/edk2.git"
+ASAN_EDK2_COMMIT="9663d4425c25cb113c99f010e5308b8c26444b81"
 
 function usage() {
   cat >&2 << HERE
@@ -25,13 +33,15 @@ Targets:
   fuzz           - fuzz sample agent in kAFL
   noise <file>   - process <file> in trace mode to collect coverage info
   cov <dir>      - process <dir> in trace mode to collect coverage info
-  edk2           - download edk2 $EDK2_TAG + build deps
+  edk2           - download edk2 ${EDK2_COMMIT::12} + build deps, and a second copy
+                   with the ASan port for 'dvsh 5'
   dxe_null       - build kAFL Dxe NULL Fuzzing platform
   ovmf           - Build genuine OVMF platform, for post DXE fuzzing
   app            - Build application the harness
 
 Damn Vulnerable SMI Handler (DVSH), <step> selects the SMM protections:
-  1 none, 2 PcdCpuSmmRestrictedMemoryAccess, 3 SMM heap guard, 4 both
+  1 none, 2 PcdCpuSmmRestrictedMemoryAccess, 3 SMM heap guard, 4 both,
+  5 AddressSanitizer + UBSan in SMM (clang)
 
   dvsh <step>          - build OVMF+SMM with DVSH and its harness into dvsh/step<step>/
   dvsh_replay <step>   - run one crafted seed per DVSH bug in kAFL, print the verdicts
@@ -48,25 +58,59 @@ function fail {
 function install_edk2()
 {
   # needs nasm, iasl, uuid-dev and g++-multilib: see the Dockerfile at the repository root
-  # download + apply patch unless install folder already exists
-  if [ -d $EDK2_ROOT ]; then
-    [ "$(git -C $EDK2_ROOT describe --tags --exact-match 2>/dev/null)" = "$EDK2_TAG" ] ||
-      fail "$EDK2_ROOT is not $EDK2_TAG, remove it to download $EDK2_TAG"
+  install_tree "$EDK2_REPO" "$EDK2_ROOT"
+  # The port changes OVMF for every build, so it gets its own tree
+  install_tree "$EDK2_ROOT" "$EDK2_ASAN_ROOT"
+}
+
+# clone $1 into $2 + apply patches unless the folder already exists. A subshell:
+# edksetup.sh exports the tree it is sourced for.
+function install_tree()
+(
+  if [ -d "$2" ]; then
+    [ "$(git -C "$2" rev-parse HEAD)" = "$EDK2_COMMIT" ] ||
+      fail "$2 is not at $EDK2_COMMIT, remove it to download it again"
     echo "[*] Folder exists, assume it is already patched.."
-    pushd $EDK2_ROOT
+    cd "$2"
   else
-    git clone --branch "$EDK2_TAG" "$EDK2_REPO" "$EDK2_ROOT"
-    pushd "$EDK2_ROOT"
+    # Never leave a half-patched tree, the next run would assume it is complete.
+    # Expand $2 now: on failure the trap runs with a called function's arguments.
+    trap "rm -rf '$2'" EXIT
+    git clone "$1" "$2"
+    cd "$2"
+    git checkout -q "$EDK2_COMMIT"
     # subhook is a dead upstream repository, only edk2's own unit tests use it
     git submodule update --init --depth 1 $(git config -f .gitmodules --get-regexp path | awk '{print $2}' | grep -v SubhookLib)
+    if [ "$2" = "$EDK2_ASAN_ROOT" ]; then
+      port_asan
+      git apply $SCRIPT_ROOT/edk2_kafl_asan.patch
+    fi
     # CpuDeadLoop()/CpuBreakpoint() issue kAFL hypercalls (edk2_kafl.patch)
     ln -s ../../../../nyx_api.h MdePkg/Include/nyx_api.h
-    git apply $SCRIPT_ROOT/edk2_kafl.patch $SCRIPT_ROOT/edk2_kafl_ovmf.patch || exit
+    git apply $SCRIPT_ROOT/edk2_kafl.patch $SCRIPT_ROOT/edk2_kafl_ovmf.patch
+    trap - EXIT
   fi
   make -C BaseTools -j $(nproc)
   export EDK_TOOLS_PATH=$PWD/BaseTools
   . edksetup.sh BaseTools
-  popd
+)
+
+# apply FuzzUEr's sanitizer to the edk2 tree in the current folder
+function port_asan()
+{
+  local tmp=$(mktemp -d)
+  fetch_commit "$UEFI_ASAN_REPO" "$UEFI_ASAN_COMMIT" $tmp/uefi_asan
+  fetch_commit "$ASAN_EDK2_REPO" "$ASAN_EDK2_COMMIT" $tmp/edk2
+  python3 $tmp/uefi_asan/apply_asan.py --from $tmp/edk2 --to .
+  rm -rf $tmp
+}
+
+function fetch_commit()
+{
+  git init -q "$3"
+  git -C "$3" remote add origin "$1"
+  git -C "$3" fetch -q --depth 1 origin "$2"
+  git -C "$3" checkout -q FETCH_HEAD
 }
 
 function build_ovmf()
@@ -126,12 +170,21 @@ function build_null()
 
 function build_dvsh()
 {
-  local pt=FALSE hg=FALSE
+  local pt=FALSE hg=FALSE asan_opts=""
   case "$1" in
     1) ;;
     2) pt=TRUE ;;
     3) hg=TRUE ;;
     4) pt=TRUE; hg=TRUE ;;
+    5)
+      EDK2_ROOT=$EDK2_ASAN_ROOT
+      BUILD_OPTS=${BUILD_OPTS/-t $TOOL/-t CLANGSAN}
+      TOOL=CLANGSAN
+      export CLANGSAN_BIN=${CLANGSAN_BIN:-/usr/bin/}
+      # per-module: compiler instrumentation in the SMM modules, not in DXE.
+      # none: no TSFFS or LibAFL backend, edk2_kafl_asan.patch reports to kAFL
+      asan_opts="-D ASAN_SCOPE=per-module -D ASAN_FUZZER=none"
+      ;;
     *) usage ;;
   esac
   test $ARCH = "X64" || fail "DVSH is built for ARCH=X64 only"
@@ -146,7 +199,7 @@ function build_dvsh()
 
   build $BUILD_OPTS -p kAFLDvshPlatformPkg/kAFLDvshPlatformX64.dsc \
     -D SMM_REQUIRE=TRUE -D DEBUG_ON_SERIAL_PORT \
-    -D DVSH_PT_PROTECT=$pt -D DVSH_HEAP_GUARD=$hg
+    -D DVSH_PT_PROTECT=$pt -D DVSH_HEAP_GUARD=$hg $asan_opts
 
   echo "Build done, copy target files.."
   local out=$DVSH_ROOT/step$1
@@ -219,8 +272,12 @@ function dvsh_replay()
   local work=/dev/shm/kafl_dvsh_step$step
   local seeds=$DVSH_ROOT/seeds-step$step
 
+  # Trace a page that holds no code: a verdict needs no coverage, and a PT buffer
+  # overflow makes QEMU-Nyx report a crash as "regular". Step 5 overflows often.
+  local range="-ip0 0x1000-0x2000"
+
   # Boot once: takes the snapshot and logs where SMM loaded DvshSmi
-  dvsh_kafl debug $step --action single --purge --work-dir $work --input /dev/null > /dev/null 2>&1 || true
+  dvsh_kafl debug $step --action single --purge --work-dir $work --input /dev/null $range > /dev/null 2>&1 || true
   grep -q "DVSH harness: CommBuffer" $work/serial_1337.log ||
     fail "step $step never reached the harness, see $work/serial_1337.log"
   rm -rf $seeds
@@ -228,7 +285,7 @@ function dvsh_replay()
 
   local seed reason caught=0 total=0
   for seed in $seeds/*; do
-    reason=$(dvsh_kafl debug $step --action single --resume --work-dir $work --input $seed 2>&1 | sed -n 's/^Exit reason: //p')
+    reason=$(dvsh_kafl debug $step --action single --resume --work-dir $work --input $seed $range 2>&1 | sed -n 's/^Exit reason: //p')
     printf "%-42s %s\n" "$(basename $seed)" "${reason:-error}"
     total=$((total + 1))
     [ "$reason" = "regular" ] || caught=$((caught + 1))
@@ -288,6 +345,7 @@ unset PACKAGES_PATH
 # edk2 overrides the kAFL WORKSPACE so we base everything in SCRIPT_ROOT
 SCRIPT_ROOT="$(cd `dirname $0` && pwd)"
 EDK2_ROOT=$SCRIPT_ROOT/edk2.git
+EDK2_ASAN_ROOT=$SCRIPT_ROOT/edk2-asan.git
 
 ##
 ## Fuzzer / Target Configuration

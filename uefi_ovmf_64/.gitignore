@@ -1,4 +1,5 @@
 edk2.git/
+edk2-asan.git/
 bios.bin
 OVMF_CODE.fd
 OVMF_VARS.fd

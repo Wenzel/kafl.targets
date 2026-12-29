@@ -111,12 +111,13 @@ a crash at once instead of a timeout.
 
 A step selects the SMM protections:
 
-| Step | `PcdCpuSmmRestrictedMemoryAccess` | SMM Heap Guard |
-|:-:|:-:|:-:|
-| 1 | | |
-| 2 | ✓ | |
-| 3 | | ✓ |
-| 4 | ✓ | ✓ |
+| Step | `PcdCpuSmmRestrictedMemoryAccess` | SMM Heap Guard | ASan + UBSan |
+|:-:|:-:|:-:|:-:|
+| 1 | | | |
+| 2 | ✓ | | |
+| 3 | | ✓ | |
+| 4 | ✓ | ✓ | |
+| 5 | | | ✓ |
 
 ```
 $ ./run.sh edk2
@@ -130,13 +131,54 @@ The `dvsh_*` commands run kAFL's configured QEMU (`qemu_path`, or
 QEMU base arguments, e.g. for a QEMU without the `kAFL64-Hypervisor` CPU models.
 Seeds caught by `dvsh_replay`, all other seeds survive every step:
 
-| Seed | 1 | 2 | 3 | 4 |
-|---|:-:|:-:|:-:|:-:|
-| smm-callout, corrupted-function-pointer, double-free | ✓ | ✓ | ✓ | ✓ |
-| the 12 `*-oob-*-huge` seeds (non-canonical address) | ✓ | ✓ | ✓ | ✓ |
-| raw-read-mem, raw-write-mem, null-deref | | ✓ | | ✓ |
-| heap-oob-read/write-overflow-1byte | | | ✓ | ✓ |
-| **Caught** | **15** | **18** | **17** | **20** |
+| Seed | 1 | 2 | 3 | 4 | 5 |
+|---|:-:|:-:|:-:|:-:|:-:|
+| smm-callout, corrupted-function-pointer, double-free | ✓ | ✓ | ✓ | ✓ | ✓ |
+| the 12 `*-oob-*-huge` seeds (non-canonical address) | ✓ | ✓ | ✓ | ✓ | ✓ |
+| raw-read-mem, raw-write-mem | | ✓ | | ✓ | |
+| heap-oob-read/write-overflow-1byte | | | ✓ | ✓ | ✓ |
+| heap-oob-read/write-underflow-1byte | | | | | ✓ |
+| the 4 `stack-oob-*-1byte` and 4 `global-oob-*-1byte` seeds | | | | | ✓ |
+| use-after-free | | | | | ✓ |
+| signed-int-overflow, int-underflow, shift-oob, array-index-oob, divide-by-zero, stack-canary-smash, unreachable, vla-bound | | | | | ✓ |
+| **Caught** | **15** | **17** | **17** | **19** | **36** |
+
+null-deref survives steps 2 and 4: since edk2 `aeb9d83e03`, OVMF leaves page 0
+out of the memory map, and restricted memory access only unmaps what is in it.
+
+### Step 5: AddressSanitizer in SMM
+
+Step 5 uses the experimental ASan port of
+[FuzzUEr](https://github.com/BreakingBoot/FuzzUEr). `./run.sh edk2` clones edk2 a
+second time into `edk2-asan.git` and runs FuzzUEr's `apply_asan.py` on it: the port
+changes OVMF for every build, so steps 1-4 and the other targets keep the plain
+tree. Pinned commits (see `run.sh`):
+
+| Repository | Commit |
+|---|---|
+| `tianocore/edk2` (master, 2026-12-29) | `87a48a35de` |
+| `BreakingBoot/uefi_asan`, the port tool | `15337ac0a4` |
+| `cglosner/edk2`, the edk2 fork it takes the port from | `9663d4425c` |
+
+The last two are the submodules of FuzzUEr `a1215c50c`.
+
+- It needs clang and the LLVM tools (`llvm-ar`, `LLVMgold.so`) on top of the GCC
+  build's dependencies: `apt install clang llvm`. Tested with Ubuntu's clang 18 and 21,
+  FuzzUEr itself uses 15. `$CLANGSAN_BIN` selects another one, with a trailing slash:
+  `CLANGSAN_BIN=/usr/lib/llvm-21/bin/ ./run.sh dvsh 5`.
+- The compiler instruments the SMM core and every SMM driver, DvshSmi with stack
+  redzones too. The SMM page and pool allocators poison what they free. The shadow is
+  32 MB of normal RAM at `0x5000000`.
+- `edk2_kafl_asan.patch` makes a report a `HYPERCALL_KAFL_KASAN`: kAFL shows it as
+  `kasan`, other faults stay `crash`. Reports before the harness starts are only
+  printed on the serial port. The patch also turns off two defaults of recent clang
+  versions that the runtime does not support.
+- kAFL discards the serial output of the fuzzing loop, so the class of a report
+  (`bug_descr=...`) is not in `serial_*.log`.
+- Instrumented code overflows the Intel PT buffer more often. QEMU-Nyx can then fail to
+  decode the trace and report a crash as `regular`: 8 and 9 of the 36 caught seeds in
+  two replays with tracing. `dvsh_replay` therefore runs without tracing. `dvsh_fuzz`
+  needs it, so it can miss a crash and find it again on a later execution.
 
 ## References
 
