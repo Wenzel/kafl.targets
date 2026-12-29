@@ -180,11 +180,12 @@ The last two are the submodules of FuzzUEr `a1215c50c`.
   versions that the runtime does not support.
 - kAFL discards the serial output of the fuzzing loop, so the class of a report
   (`bug_descr=...`) is not in `serial_*.log`.
-- Instrumented code overflows the Intel PT buffer more often. QEMU-Nyx can then fail to
-  decode the trace and report a crash as `regular`: 8 and 9 of 36 caught seeds in two
-  replays with tracing, measured before the page-table protection was added.
-  `dvsh_replay` therefore runs without tracing. `dvsh_fuzz` needs it, so it can
-  miss a crash and find it again on a later execution.
+- Instrumented code overflows the Intel PT buffer often, and QEMU-Nyx cannot decode
+  every such trace: about a fifth to a quarter of the executions of `dvsh_fuzz 5`
+  only have partial coverage.
+- Use a QEMU-Nyx with the commit "nyx: keep the result of an execution whose trace
+  cannot be decoded". Older ones report a crash with such a trace as `regular`:
+  `dvsh_replay 5` missed 5 and 6 of the 38 seeds in two runs, not the same ones.
 
 ## References
 

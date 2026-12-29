@@ -273,12 +273,8 @@ function dvsh_replay()
   local work=/dev/shm/kafl_dvsh_step$step
   local seeds=$DVSH_ROOT/seeds-step$step
 
-  # Trace a page that holds no code: a verdict needs no coverage, and a PT buffer
-  # overflow makes QEMU-Nyx report a crash as "regular". Step 5 overflows often.
-  local range="-ip0 0x1000-0x2000"
-
   # Boot once: takes the snapshot and logs where SMM loaded DvshSmi
-  dvsh_kafl debug $step --action single --purge --work-dir $work --input /dev/null $range > /dev/null 2>&1 || true
+  dvsh_kafl debug $step --action single --purge --work-dir $work --input /dev/null > /dev/null 2>&1 || true
   grep -q "DVSH harness: CommBuffer" $work/serial_1337.log ||
     fail "step $step never reached the harness, see $work/serial_1337.log"
   rm -rf $seeds
@@ -286,7 +282,7 @@ function dvsh_replay()
 
   local seed reason caught=0 total=0
   for seed in $seeds/*; do
-    reason=$(dvsh_kafl debug $step --action single --resume --work-dir $work --input $seed $range 2>&1 | sed -n 's/^Exit reason: //p')
+    reason=$(dvsh_kafl debug $step --action single --resume --work-dir $work --input $seed 2>&1 | sed -n 's/^Exit reason: //p')
     printf "%-42s %s\n" "$(basename $seed)" "${reason:-error}"
     total=$((total + 1))
     [ "$reason" = "regular" ] || caught=$((caught + 1))
